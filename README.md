@@ -155,6 +155,7 @@ Tools:
 
 | Tool | What it returns |
 |---|---|
+| `get_today` | Today in one call: the verdict and why, this morning's check, today's sessions, the last workout, the week so far, the race ahead. Made for voice assistants |
 | `get_overview` | What data exists: athlete, counts, date range, last syncs, watches |
 | `get_takeaways` | The few things worth knowing right now, each with its numbers |
 | `list_activities` | Workouts newest first, each one once (merged across sources); filter by date, sport, source |
@@ -173,6 +174,8 @@ Tools:
 | `get_training_plan` | The training plan the app shows, each session done (or marked by hand), missed or ahead |
 | `save_training_plan` | Write or change that plan (earlier versions are kept) |
 | `mark_plan_session` | Tick a session off by hand, or undo it |
+| `check_in` | Keep this morning's check from what you said ("my legs are heavy", "my knee is sore"); readiness updates at once |
+| `note_run` | A win, a niggle (with where) or a note on a run, as the app's run notes |
 | `set_training_availability` | Days and hours a week, long-run day, constraints |
 | `get_training_times`, `set_training_times` | When you usually train (weekdays, weekends, a day of its own) and the next sessions at those times |
 | `export_training_plan_csv` | The plan as CSV |

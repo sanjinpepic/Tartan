@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NodeDisk } from "../src/disk-node.ts";
 import { parseFit } from "../src/fit.ts";
+import { RunNotes } from "../src/run-notes.ts";
 import { durability } from "../src/durability.ts";
 import { Library } from "../src/library.ts";
 import { createMcpServer } from "../src/mcp.ts";
@@ -118,9 +119,9 @@ describe("library + MCP", () => {
     await client.connect(b);
     const names = (await client.listTools()).tools.map((t) => t.name).sort();
     expect(names).toEqual([
-      "backup_watch", "export_training_plan_csv", "export_training_plan_ics", "forget_memory", "get_activity", "get_activity_streams", "get_athlete_profile", "get_best_efforts", "get_body", "get_body_signals", "get_durability", "get_efficiency_trend", "get_goals",
-      "get_habits", "get_health", "get_hr_zones", "get_lifts", "get_memory", "get_milestones", "get_overview", "get_readiness", "get_route", "get_run_notes", "get_shoes", "get_takeaways", "get_training_load", "get_training_plan", "get_training_summary", "get_training_times", "get_weather", "get_week", "list_activities",
-      "list_routes", "list_watch_faces", "list_watch_files", "log_workout", "mark_plan_session", "note_body_signals", "read_watch_file", "remember", "remove_logged_workout", "reset_training_plan", "review_session", "save_route", "save_training_plan", "save_watch_face", "set_training_availability", "set_training_times", "swap_plan_session", "sync_strava", "update_memory",
+      "backup_watch", "check_in", "export_training_plan_csv", "export_training_plan_ics", "forget_memory", "get_activity", "get_activity_streams", "get_athlete_profile", "get_best_efforts", "get_body", "get_body_signals", "get_durability", "get_efficiency_trend", "get_goals",
+      "get_habits", "get_health", "get_hr_zones", "get_lifts", "get_memory", "get_milestones", "get_overview", "get_readiness", "get_route", "get_run_notes", "get_shoes", "get_takeaways", "get_today", "get_training_load", "get_training_plan", "get_training_summary", "get_training_times", "get_weather", "get_week", "list_activities",
+      "list_routes", "list_watch_faces", "list_watch_files", "log_workout", "mark_plan_session", "note_body_signals", "note_run", "read_watch_file", "remember", "remove_logged_workout", "reset_training_plan", "review_session", "save_route", "save_training_plan", "save_watch_face", "set_training_availability", "set_training_times", "swap_plan_session", "sync_strava", "update_memory",
     ]);
     const call = async (name: string, args: Record<string, unknown> = {}) => {
       const r = (await client.callTool({ name, arguments: args })) as { content: Array<{ text: string }>; isError?: boolean };
@@ -165,6 +166,24 @@ describe("library + MCP", () => {
 
     const err = (await client.callTool({ name: "get_activity", arguments: { id: "nope" } })) as { isError?: boolean };
     expect(err.isError).toBe(true);
+
+    // Today in one call, the morning check by voice, and a note on the latest run.
+    const day = await call("get_today");
+    expect(["ready", "go easy", "rest"]).toContain(day.readiness.level);
+    expect(day.checkin).toBeNull();
+    expect(day.last).toMatchObject({ id: expect.any(String), sport: expect.any(String) });
+    expect(day.week).toHaveProperty("usual_km");
+    const legs = await call("check_in", { legs: 1 });
+    expect(legs.kept).toMatchObject({ legs: 1 });
+    const sore = await call("check_in", { pain_area: "knee" });
+    expect(sore.kept).toMatchObject({ legs: 1, pain: { area: "knee", level: 1 } }); // the legs answer stays
+    expect((await call("check_in", { clear_pain: true })).kept).toEqual({ date: sore.kept.date, legs: 1 });
+    expect((await call("get_today")).checkin).toMatchObject({ legs: 1 });
+    expect((await call("check_in", {})).error).toMatch(/Nothing to keep/);
+    const note = await call("note_run", { tag: "niggle", area: "calf", text: "tight calf on the hills" });
+    expect(note.kept).toMatchObject({ tag: "niggle", area: "calf", text: "tight calf on the hills" });
+    expect(await new RunNotes(new NodeDisk(root)).forRun(note.run.id)).toEqual([expect.objectContaining({ tag: "niggle", area: "calf" })]);
+    expect((await call("note_run", { tag: "win", id: "nope" })).error).toMatch(/No workout/);
 
     mock.resetWindow();
     const sync = await call("sync_strava");

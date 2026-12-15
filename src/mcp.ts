@@ -11,6 +11,7 @@ import { NodeDisk } from "./disk-node.ts";
 import { Library } from "./library.ts";
 import { mondayOf, PLANNING_RULES, today } from "./plan.ts";
 import { dataTools } from "./tools.ts";
+import pkg from "../package.json" with { type: "json" };
 
 export interface McpOptions {
   library?: Library;
@@ -22,16 +23,18 @@ export const INSTRUCTIONS =
   "Tartan: the user's training data, merged from Strava (full detail and time series), files copied off their " +
   "watch over Bluetooth (Suunto today), and workouts an earlier version exported from the Suunto cloud. Each workout appears ONCE: copies in " +
   "several sources are merged, every field comes from one source (see provenance) and the time series from " +
-  "one source, so nothing is double counted. Start with get_overview or get_takeaways, then list_activities " +
+  "one source, so nothing is double counted. For a quick answer about today (a voice assistant, a glance) start with get_today; " +
+  "otherwise with get_overview or get_takeaways, then list_activities " +
   "and drill into get_activity / get_activity_streams. The athlete's training plan (the same one the app's Coach tab " +
   "shows) is readable with get_training_plan and get_week and can be written with save_training_plan, " +
   "mark_plan_session, swap_plan_session (a run as a swim, a ride, on the treadmill, shorter or on another day, when the athlete picks it; get_habits has the choices and what suits them), set_training_availability and set_training_times (when they usually train); a workout nothing recorded is logged with log_workout (remove_logged_workout takes it back); see the training_plan prompt for how to plan. " +
+  "What the athlete tells you about this morning (heavy legs, poor sleep, something sore) is kept with check_in, and a word on a run with note_run. " +
   "Routes the athlete drew in the app are in list_routes / get_route (GPX for the watch), and save_route keeps a line as a route. " +
   "Units: km, minutes, min/km, bpm. Dates are ISO 8601 UTC.";
 
 export function createMcpServer(opts: McpOptions = {}): McpServer {
   const lib = opts.library ?? new Library(new NodeDisk());
-  const server = new McpServer({ name: "tartan", version: "0.3.0" }, { instructions: INSTRUCTIONS });
+  const server = new McpServer({ name: "tartan", version: pkg.version }, { instructions: INSTRUCTIONS });
 
   const backupWatch = async (o: { root: string; needle?: string }) => {
     if (process.platform !== "linux") throw new Error("Bluetooth backup from the server needs Linux/BlueZ. On other systems use the app, then the files appear here.");

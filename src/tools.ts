@@ -2,8 +2,8 @@
  * The data tools, defined once and served two ways: by the MCP server to external agents,
  * and by the in-app coach to Claude. Read-only tools are safe to call freely.
  */
-import { recentFeelings, RunNotes } from "./run-notes.ts";
-import { CheckIns, todayReadiness } from "./readiness.ts";
+import { NOTE_TAGS, recentFeelings, RunNotes } from "./run-notes.ts";
+import { CheckIns, PAIN_AREAS, todayReadiness } from "./readiness.ts";
 import { loadBody } from "./fatigue.ts";
 import { Lifts, nextWeights, records } from "./strength/log.ts";
 import { Health } from "./health.ts";
@@ -265,6 +265,79 @@ export function dataTools(lib: Library, opts: DataToolOptions = {}): DataTool[] 
       {},
       () => readyNow(),
     ),
+
+    tool(
+      "get_today",
+      "Today in one call, for a quick answer (a voice assistant, a glance): the day's verdict (ready, go easy, rest) with its reasons, this morning's check-in (null until done), today's planned sessions and whether they're done, the last workout (name, local start, km, minutes, pace, how hard it was for the athlete), this week so far against the usual of the four before, the race ahead with days to go, and the titles of what's most worth knowing now. For the detail behind any of it use get_readiness, get_training_plan, get_week or get_activity.",
+      {},
+      async () => {
+        const [r, t, view] = await Promise.all([readyNow(), analytics.today(), plans.view().catch(() => null)]);
+        const day = view?.weeks.flatMap((w) => w.days).find((d) => d.date === view.today);
+        const a = t.last?.activity;
+        const race = t.targets.race;
+        return {
+          date: r.date,
+          readiness: { level: r.readiness.level, reasons: r.readiness.reasons, ...(r.readiness.ill ? { ill: true } : {}) },
+          checkin: r.checkin,
+          plan: view ? (day?.sessions ?? []).filter((x) => x.kind !== "rest").map((x) => ({ kind: x.kind, title: x.title, status: x.status })) : null,
+          last: a
+            ? { id: a.id, name: a.name ?? a.sport, sport: a.sport, start_local: a.start_local, distance_km: a.distance_km, moving_min: a.moving_min, pace: a.avg_pace_min_km, effort: t.last?.label, feeling: a.feeling }
+            : null,
+          week: { km: t.week.km, minutes: t.week.minutes, workouts: t.week.workouts, usual_km: t.week.usual_km, usual_workouts: t.week.usual_workouts },
+          race: race ? { name: race.name, date: race.date, days_to_go: race.days_to_go } : null,
+          worth_knowing: t.takeaways.slice(0, 4).map((x) => x.title),
+        };
+      },
+    ),
+    {
+      ...tool(
+        "check_in",
+        "Keep this morning's check-in from what the athlete told you (\"my legs feel heavy\", \"slept badly\", \"my knee is sore\"), as the app's morning check does: legs 1 heavy, 2 normal, 3 fresh; sleep 1 badly, 2 OK, 3 well (only when the watch didn't measure the night); pain with where and 1 a niggle, 2 sore, 3 painful. Only what they said: anything left out keeps this morning's answer, and clear_pain takes a pain back. It counts in today's readiness at once; the answer has the new verdict and today's session.",
+        {
+          legs: z.number().int().min(1).max(3).optional().describe("1 heavy, 2 normal, 3 fresh"),
+          sleep: z.number().int().min(1).max(3).optional().describe("1 badly, 2 OK, 3 well"),
+          pain_area: z.enum(PAIN_AREAS).optional().describe("where it hurts"),
+          pain_level: z.number().int().min(1).max(3).optional().describe("1 a niggle (default), 2 sore, 3 painful"),
+          clear_pain: z.boolean().optional().describe("true when nothing hurts any more"),
+        },
+        async (a) => {
+          if (a.legs === undefined && a.sleep === undefined && !a.pain_area && !a.clear_pain) return { error: "Nothing to keep: give legs, sleep or where it hurts, as they said it." };
+          const date = (await readyNow()).date;
+          const was = await checkins.get(date);
+          const pain = a.pain_area ? { area: a.pain_area, level: (a.pain_level ?? 1) as 1 | 2 | 3 } : a.clear_pain ? undefined : was?.pain;
+          const sleep = (a.sleep ?? was?.sleep) as 1 | 2 | 3 | undefined;
+          const legs = (a.legs ?? was?.legs) as 1 | 2 | 3 | undefined;
+          if (!sleep && !legs && !pain) return { error: "Nothing to keep: give legs, sleep or where it hurts, as they said it." };
+          await checkins.save({ date, ...(sleep ? { sleep } : {}), ...(legs ? { legs } : {}), ...(pain ? { pain } : {}) });
+          const r = await readyNow();
+          return { kept: r.checkin, readiness: { level: r.readiness.level, reasons: r.readiness.reasons }, session: r.session, suggest_swap: r.suggest_swap };
+        },
+        false,
+      ),
+      local: true,
+    },
+    {
+      ...tool(
+        "note_run",
+        "Keep a note on a run in the athlete's words, the same as a run note in the app: a win, a niggle (with where it hurt; it counts in readiness and the body map) or a plain note, up to 280 characters. The latest run unless you give its id from list_activities. Only what they said.",
+        {
+          tag: z.enum(NOTE_TAGS).describe("win, niggle or note"),
+          text: z.string().max(280).optional().describe("their words"),
+          area: z.enum(PAIN_AREAS).optional().describe("for a niggle: where it hurt"),
+          id: z.string().optional().describe("the run's id from list_activities; default the latest run"),
+        },
+        async (a) => {
+          const run = a.id ? await lib.find(a.id).catch(() => null) : ((await lib.activities({ sport: "Run", limit: 1 }))[0] ?? null);
+          if (!run) return { error: a.id ? `No workout with id ${a.id}.` : "No run yet to note." };
+          const d = new Date(run.start);
+          const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+          const note = await new RunNotes(lib.disk).add({ run: run.id, date, tag: a.tag, text: a.text, area: a.area });
+          return { kept: note, run: { id: run.id, name: run.name ?? run.sport, date } };
+        },
+        false,
+      ),
+      local: true,
+    },
 
     tool(
       "get_habits",
