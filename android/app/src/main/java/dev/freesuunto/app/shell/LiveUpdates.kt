@@ -45,6 +45,8 @@ object LiveUpdates {
     private const val COACH_CHANNEL = "tartan-coach"
 
     const val EXTRA_OPEN = "tartan.open"
+    /** A question for the coach, put in Ask your coach (from a launcher's glance card). */
+    const val EXTRA_ASK = "tartan.ask"
     const val ACTION_RUN = "dev.freesuunto.app.RUN"
     const val EXTRA_RUN = "tartan.run"
 

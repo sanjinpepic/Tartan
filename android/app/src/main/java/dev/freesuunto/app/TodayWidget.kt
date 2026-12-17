@@ -51,13 +51,14 @@ class TodayWidget : AppWidgetProvider() {
             runStatus = r.status
             runDrawn = now
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            if (!live) { prefs.edit().remove("run").apply(); refresh(context); return }
+            if (!live) { prefs.edit().remove("run").apply(); refresh(context); GlanceProvider.changed(context); return }
             val moving = r.moving(now)
             val km = r.distance / 1000
             val pace = if (km >= 0.05) (moving / km).toInt() else null
             val line = listOfNotNull(str(R.string.common_n_km, String.format(java.util.Locale.getDefault(), "%.2f", km)), pace?.let { str(R.string.common_per_km, "%d:%02d".format(it / 60, it % 60)) }, r.bpm?.let { str(R.string.common_n_bpm, it) }).joinToString(" · ")
             val o = JSONObject().put("paused", r.status == "paused").put("moving_s", moving).put("from", now - moving * 1000).put("line", line).put("title", r.planTitle ?: "")
             prefs.edit().putString("run", o.toString()).apply()
+            GlanceProvider.changed(context)
             refresh(context)
         }
 

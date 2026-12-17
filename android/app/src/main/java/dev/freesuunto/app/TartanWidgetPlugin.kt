@@ -13,6 +13,7 @@ class TartanWidgetPlugin : Plugin() {
     fun update(call: PluginCall) {
         context.getSharedPreferences(TodayWidget.PREFS, Context.MODE_PRIVATE).edit().putString("data", call.data.toString()).apply()
         TodayWidget.refresh(context)
+        GlanceProvider.changed(context)
         call.resolve()
     }
 }

@@ -2,6 +2,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- Lets a launcher you allow show Today (GlanceProvider). Per app id, so the owner and public builds don't clash. -->
+    <permission
+        android:name="${applicationId}.permission.READ_GLANCE"
+        android:description="@string/glance_permission_description"
+        android:label="@string/glance_permission_label"
+        android:protectionLevel="dangerous" />
+
     <application
         android:name=".TartanApp"
         android:allowBackup="false"
@@ -84,6 +91,17 @@
                 <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
             </intent-filter>
         </activity-alias>
+
+        <!-- Today for launchers with a glance page (Aether), only for apps the person allowed. -->
+        <provider
+            android:name=".GlanceProvider"
+            android:authorities="${applicationId}.glance"
+            android:exported="true"
+            android:readPermission="${applicationId}.permission.READ_GLANCE">
+            <intent-filter>
+                <action android:name="app.aether.action.GLANCE" />
+            </intent-filter>
+        </provider>
 
         <!-- Today on the home screen (TodayWidget, fed by TartanWidgetPlugin). -->
         <receiver

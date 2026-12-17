@@ -1841,6 +1841,8 @@
     <string name="common_day_letters">M T W T F S S</string>
     <string name="today_at_km">At %1$s km</string>
     <string name="widget_label">Tartan · Today</string>
+    <string name="glance_permission_label">read your Tartan summary</string>
+    <string name="glance_permission_description">Today\'s session, how you are and the week\'s kilometres, as the Tartan widget shows them, for a launcher\'s glance page.</string>
     <plurals name="coach_minutes_ago">
         <item quantity="one">%1$d minute ago</item>
         <item quantity="other">%1$d minutes ago</item>

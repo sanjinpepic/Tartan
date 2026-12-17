@@ -154,8 +154,14 @@ class TartanShellPlugin : Plugin() {
         openFrom(intent)
     }
 
-    /** A notification tapped (LiveUpdates): the screen it's about. */
+    /** A notification tapped (LiveUpdates): the screen it's about. Or a question from a launcher's glance card. */
     private fun openFrom(intent: android.content.Intent) {
+        intent.getStringExtra(LiveUpdates.EXTRA_ASK)?.trim()?.takeIf { it.isNotEmpty() }?.let { q ->
+            intent.removeExtra(LiveUpdates.EXTRA_ASK)
+            // Kept until the page listens, like the API calls: it may still be starting.
+            notifyListeners("go", JSObject().put("hash", "").put("action", "chat").put("prefill", q.take(500)), true)
+            return
+        }
         val where = intent.getStringExtra(LiveUpdates.EXTRA_OPEN) ?: return
         intent.removeExtra(LiveUpdates.EXTRA_OPEN)
         activity.runOnUiThread { go(where, null) }
