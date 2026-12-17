@@ -55,6 +55,10 @@ class GlanceProvider : ContentProvider() {
                     .put("detail", "Your day appears here after Tartan's first sync.")
                     .put("actions", JSONArray().put(action("Open Tartan", "today")))
             }
+            // the moment of today's session, when Tartan has one: a launcher raises the card before it
+            d.optLong("at").takeIf { it > System.currentTimeMillis() - 15 * 60_000L }?.let {
+                card.put("at", it).put("lead_min", d.optInt("lead_min", 60))
+            }
             card.put("eyebrow", d.optString("label").ifEmpty { d.optString("when") })
                 .put("title", d.optString("title"))
                 .put("detail", d.optString("detail"))

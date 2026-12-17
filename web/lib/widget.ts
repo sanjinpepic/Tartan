@@ -10,6 +10,7 @@ import { getLanes } from "./lanes.ts";
 import { app, isNative, log } from "../state.ts";
 import type { PlanView, TodayView } from "../types.ts";
 import * as watch from "../watch.ts";
+import { usualStart } from "./usual-start.ts";
 
 const Widget = registerPlugin<{ update(d: Record<string, unknown>): Promise<void> }>("TartanWidget");
 
@@ -36,7 +37,11 @@ export async function updateWidget(): Promise<void> {
     const planned = week ? week.planned.km || week.target_km || 0 : 0;
     const km = week ? week.done.km : t.week.km;
     const lanes = getLanes();
+    // When today's session is likely: the time of day of your last run, if that's still ahead.
+    // A launcher's glance page (Aether) raises the card onto its home an hour before.
+    const at = s && s.status !== "done" ? usualStart(t.last?.activity.start_local ?? t.last?.activity.start) : undefined;
     await Widget.update({
+      ...(at ? { at, lead_min: 60 } : {}),
       when: dateShort(new Date()),
       label: s ? "Today's session" : "",
       title,
@@ -59,3 +64,4 @@ export async function updateWidget(): Promise<void> {
     log(`Widget: ${(e as Error).message}`);
   }
 }
+
