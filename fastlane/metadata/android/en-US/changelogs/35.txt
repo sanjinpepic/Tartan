@@ -1,0 +1,2 @@
+- Launchers you allow can show Tartan's day, week and live run on their glance pages, and open Tartan or ask the coach from there
+- Assistants connected to Tartan can read your day in one go, keep your morning check and add a note to a run
