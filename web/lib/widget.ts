@@ -14,6 +14,10 @@ import { usualStart } from "./usual-start.ts";
 
 const Widget = registerPlugin<{ update(d: Record<string, unknown>): Promise<void> }>("TartanWidget");
 
+/** A session you'd run outside (not strength, rides, swims or a treadmill). */
+const isRun = (x: { kind?: string; title?: string; sport?: string }) =>
+  !/strength|cross|gym|bike|ride|swim|treadmill|mobility|yoga/i.test(`${x.kind ?? ""} ${x.sport ?? ""} ${x.title ?? ""}`);
+
 export async function updateWidget(): Promise<void> {
   if (!isNative) return;
   try {
@@ -40,8 +44,14 @@ export async function updateWidget(): Promise<void> {
     // When today's session is likely: the time of day of your last run, if that's still ahead.
     // A launcher's glance page (Aether) raises the card onto its home an hour before.
     const at = s && s.status !== "done" ? usualStart(t.last?.activity.start_local ?? t.last?.activity.start) : undefined;
+    // The way you'll likely run it (a launcher draws it as a breadcrumb before the run): a recent run of about this distance.
+    const runKm = s ? (s.distance_km ?? (s.duration_min ? s.duration_min / 6 : null)) : null;
+    const route = s && s.status !== "done" && isRun(s)
+      ? await app.api.json<{ name: string; km: number; line: Array<[number, number]> } | null>(`/api/likely-route${runKm ? `?km=${runKm.toFixed(1)}` : ""}`).catch(() => null)
+      : null;
     await Widget.update({
       ...(at ? { at, lead_min: 60 } : {}),
+      ...(route ? { route: { label: route.name, km: route.km, line: route.line } } : {}),
       when: dateShort(new Date()),
       label: s ? "Today's session" : "",
       title,

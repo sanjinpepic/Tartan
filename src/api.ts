@@ -45,6 +45,7 @@ import { readPrefs, savePrefs, slots, timeFor, toIcs, type SchedulePrefs } from 
 import { fitName, hcPlanned, sportOf, workoutFit } from "./workout/export.ts";
 import { DEFAULT_FUEL, plannedWeek, type FuelPlan } from "./workout/from-plan.ts";
 import { zip } from "./watchface/package.ts";
+import { likelyRoute } from "./likely-route.ts";
 import { Routes, toGpx, type LngLat, type RouteInput } from "./routes.ts";
 import { Faces } from "./faces.ts";
 import { dataFacts } from "./in-use.ts";
@@ -309,6 +310,8 @@ export function createApi(o: ApiOptions): Api {
     ["GET", "/api/durability", async (_r, _p, q) => Response.json(await durability(library, Math.max(4, Math.min(104, Number(q.get("weeks") ?? 26))), Date.now(), new Weather(library)))],
     ["GET", "/api/race-shape", async (_r, _p, q) => Response.json(await analytics.raceShape(Math.max(4, Math.min(52, Number(q.get("weeks") ?? 26)))))],
     // Every day's effort, for Progress's year at a glance.
+    // The way you'll likely run today (a launcher's glance card draws it before the run): a recent outdoor run of about `km`.
+    ["GET", "/api/likely-route", async (_r, _p, q) => Response.json(await likelyRoute(library, Number(q.get("km")) > 0 ? Number(q.get("km")) : null))],
     ["GET", "/api/days", async (_r, _p, q) => Response.json(await analytics.days(Math.max(7, Math.min(400, Number(q.get("days") ?? 371)))))],
     [
       "GET",

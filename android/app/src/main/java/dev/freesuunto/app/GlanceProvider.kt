@@ -59,6 +59,10 @@ class GlanceProvider : ContentProvider() {
             d.optLong("at").takeIf { it > System.currentTimeMillis() - 15 * 60_000L }?.let {
                 card.put("at", it).put("lead_min", d.optInt("lead_min", 60))
             }
+            // the way you'll likely run it, as [lat, lng] pairs: a launcher draws it as a breadcrumb before the run
+            d.optJSONObject("route")?.takeIf { run == null && (it.optJSONArray("line")?.length() ?: 0) >= 8 }?.let {
+                card.put("route", JSONObject().put("label", it.optString("label")).put("km", it.optDouble("km", 0.0)).put("line", it.getJSONArray("line")))
+            }
             card.put("eyebrow", d.optString("label").ifEmpty { d.optString("when") })
                 .put("title", d.optString("title"))
                 .put("detail", d.optString("detail"))

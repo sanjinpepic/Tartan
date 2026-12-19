@@ -52,6 +52,18 @@ class GlanceProviderTest {
         assertEquals("tartan.ask", actions.getJSONObject(1).getString("input"))
     }
 
+    @Test fun theLikelyRouteRidesAlongUntilTheRunStarts() {
+        val line = org.json.JSONArray().apply { repeat(12) { put(org.json.JSONArray().put(59.34 + it / 1000.0).put(18.05)) } }
+        val data = JSONObject().put("title", "8 km easy").put("route", JSONObject().put("label", "River loop").put("km", 8.1).put("line", line))
+        prefs.edit().clear().putString("data", data.toString()).commit()
+        val route = GlanceProvider.card(ctx).getJSONObject("route")
+        assertEquals("River loop", route.getString("label"))
+        assertEquals(12, route.getJSONArray("line").length())
+        // once running, the live tile takes over
+        prefs.edit().putString("run", JSONObject().put("title", "Run").put("from", 1L).toString()).commit()
+        assertFalse(GlanceProvider.card(ctx).has("route"))
+    }
+
     @Test fun providerServesOneCardRow() {
         prefs.edit().clear().commit()
         val p = GlanceProvider().apply { attachInfo(ctx, null) }
