@@ -3,6 +3,7 @@ package dev.freesuunto.app.shell
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 
 import dev.freesuunto.app.R
+import dev.freesuunto.app.HomeAnswer
 import android.content.Context
 import android.provider.Settings
 import android.view.Gravity
@@ -157,13 +158,21 @@ class TartanShellPlugin : Plugin() {
     /** A notification tapped (LiveUpdates): the screen it's about. Or a question from a launcher's glance card. */
     private fun openFrom(intent: android.content.Intent) {
         intent.getStringExtra(LiveUpdates.EXTRA_ASK)?.trim()?.takeIf { it.isNotEmpty() }?.let { q ->
-            intent.removeExtra(LiveUpdates.EXTRA_ASK)
+            // From the home's Ask bar: asked at once, as if typed here; from a card's box: put in it.
+            val send = intent.getStringExtra(LiveUpdates.EXTRA_SEND) == "1" || intent.getBooleanExtra(LiveUpdates.EXTRA_SEND, false)
+            intent.removeExtra(LiveUpdates.EXTRA_ASK); intent.removeExtra(LiveUpdates.EXTRA_SEND)
             // Kept until the page listens, like the API calls: it may still be starting.
-            notifyListeners("go", JSObject().put("hash", "").put("action", "chat").put("prefill", q.take(500)), true)
+            notifyListeners("go", JSObject().put("hash", "").put("action", "chat").put("prefill", q.take(500)).apply { if (send) put("send", true) }, true)
             return
         }
         val where = intent.getStringExtra(LiveUpdates.EXTRA_OPEN) ?: return
         intent.removeExtra(LiveUpdates.EXTRA_OPEN)
+        // The answer a launcher's card shows: its conversation, where it left off.
+        intent.getStringExtra(LiveUpdates.EXTRA_CONVERSATION)?.takeIf { where == "chat" && it.isNotBlank() }?.let { id ->
+            intent.removeExtra(LiveUpdates.EXTRA_CONVERSATION)
+            notifyListeners("go", JSObject().put("hash", "").put("action", "chat").put("conversation", id), true)
+            return
+        }
         activity.runOnUiThread { go(where, null) }
     }
 
@@ -347,6 +356,8 @@ class TartanShellPlugin : Plugin() {
             c.onAnswered = { reply ->
                 LiveUpdates.coachWorking(context, false)
                 if (!inFront && reply.error == null) LiveUpdates.coachAnswered(context, reply.text, reply.by)
+                // Asked from the home screen: the answer goes back there too, on the glance card.
+                homeAsked?.let { q -> homeAsked = null; HomeAnswer.answered(context, q, reply.text, reply.by, c.conversation, reply.error) }
             }
         }
     }
@@ -784,7 +795,15 @@ class TartanShellPlugin : Plugin() {
         val given = call.data.has("conversation")
         val conversation = if (given && !call.data.isNull("conversation")) call.getString("conversation") else null
         val prefill = call.getString("prefill")
-        activity.runOnUiThread { chat.open(conversation, given, prefill) }
+        val send = call.getBoolean("send", false) == true
+        activity.runOnUiThread {
+            if (send && !prefill.isNullOrBlank()) {
+                // a question from the home screen: answered here, and on the home's card
+                homeAsked = prefill
+                HomeAnswer.asking(context, prefill)
+                chat.ask(prefill)
+            } else chat.open(conversation, given, prefill)
+        }
         call.resolve()
     }
 
@@ -977,6 +996,9 @@ class TartanShellPlugin : Plugin() {
 
     /** Whether Tartan is on screen: the coach's answer is a notification only when it isn't. */
     private var inFront = true
+
+    /** The question asked from the home screen whose answer is on its way (null: none). */
+    private var homeAsked: String? = null
     private var watchLive = false
 
     override fun handleOnPause() {

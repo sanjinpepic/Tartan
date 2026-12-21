@@ -156,6 +156,20 @@ class ChatModel(private val scope: CoroutineScope, private val api: ChatApi) {
 
     fun newChat() = scope.launch { load(null) }
 
+    /**
+     * A question from the home screen (a launcher's Ask bar or glance card): a new conversation,
+     * asked at once. An answer still coming in isn't cut off: the question waits in the box.
+     */
+    fun ask(q: String) {
+        opened = true
+        scope.launch {
+            if (busy) { draft = q; focusAsk++; return@launch }
+            readStatus()
+            load(null)
+            send(q)
+        }
+    }
+
     /** A reply that failed: its question asked again. */
     fun retry(m: Msg) {
         val i = messages.indexOf(m)

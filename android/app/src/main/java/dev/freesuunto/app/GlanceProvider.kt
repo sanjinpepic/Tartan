@@ -16,7 +16,9 @@ import org.json.JSONObject
  * person allowed to "read your Tartan summary" (`<applicationId>.permission.READ_GLANCE`).
  *
  * One row, one column `card`: the card as JSON. Actions open Tartan with the extras they carry
- * (`tartan.open` a screen, `tartan.ask` a question for the coach). [changed] tells observers.
+ * (`tartan.open` a screen, `tartan.ask` a question for the coach, `tartan.send` asked at once).
+ * `answer`: the coach's answer to a question asked from the home screen (HomeAnswer), never a
+ * conversation started in Tartan. [changed] tells observers.
  */
 class GlanceProvider : ContentProvider() {
     override fun onCreate() = true
@@ -92,9 +94,18 @@ class GlanceProvider : ContentProvider() {
                     .put("moving_s", run.optLong("moving_s"))
                     .put("from", run.optLong("from")))
             }
+            // the coach's answer to what was asked from the home screen (or that it's answering)
+            HomeAnswer.read(context)?.let { a ->
+                card.put("answer", JSONObject().put("q", a.optString("q")).put("text", a.optString("text")).put("pending", a.optBoolean("pending"))
+                    .put("by", a.optString("by")).put("at", a.optLong("at"))
+                    .put("action", JSONObject().put("label", "Continue").put("extras", JSONObject().put("tartan.open", "chat")
+                        .apply { a.optString("conversation").takeIf { it.isNotEmpty() }?.let { put("tartan.conversation", it) } })))
+            }
             val actions = JSONArray()
             actions.put(if (run != null) action("Back to your run", "record") else action("Start a run", "record"))
-            actions.put(JSONObject().put("label", "Ask your coach").put("input", "tartan.ask").put("hint", "How should I run today?"))
+            // the box asks at once (a new conversation); "asks": "coach" lets a launcher send its coaching questions here
+            actions.put(JSONObject().put("label", "Ask your coach").put("input", "tartan.ask").put("hint", "How should I run today?")
+                .put("asks", "coach").put("extras", JSONObject().put("tartan.send", "1")))
             actions.put(action("Coach", "coach"))
             return card.put("actions", actions)
         }

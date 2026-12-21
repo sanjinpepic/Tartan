@@ -57,7 +57,8 @@ interface ShellPlugin {
   reply(o: { id: string; status: number; body: string }): Promise<void>;
   /** One line of a streamed answer (NDJSON), as it comes. */
   chunk(o: { id: string; line: string }): Promise<void>;
-  chat(o: { conversation?: string | null; prefill?: string }): Promise<void>;
+  /** send: a question from the home screen, asked at once in a new conversation. */
+  chat(o: { conversation?: string | null; prefill?: string; send?: boolean }): Promise<void>;
   workout(o: { id: string; at?: "moments" }): Promise<{ native: boolean }>;
   watch(o: { state: string }): Promise<void>;
   recorder(o: { state: string }): Promise<void>;
@@ -69,7 +70,7 @@ interface ShellPlugin {
   leave(): Promise<void>;
   changed(): Promise<void>;
   board(o: { lanes: ShellLane[] }): Promise<void>;
-  addListener(event: "go", fn: (e: { hash: string; activity?: string; session?: string; kind?: string; action?: string; conversation?: string; prefill?: string; lane?: string }) => void): Promise<PluginListenerHandle>;
+  addListener(event: "go", fn: (e: { hash: string; activity?: string; session?: string; kind?: string; action?: string; conversation?: string; prefill?: string; send?: boolean; lane?: string }) => void): Promise<PluginListenerHandle>;
   addListener(event: "back", fn: () => void): Promise<PluginListenerHandle>;
   addListener(event: "snack", fn: (e: { id: number }) => void): Promise<PluginListenerHandle>;
   addListener(event: "parts", fn: (e: ShellParts) => void): Promise<PluginListenerHandle>;
@@ -136,7 +137,7 @@ export function shellBoard(lanes: ShellLane[]): void {
 }
 
 /** The chat is native: where to open it (a conversation, null for a new one; words to start with). False when it isn't. */
-export function shellChat(o: { conversation?: string | null; prefill?: string }): boolean {
+export function shellChat(o: { conversation?: string | null; prefill?: string; send?: boolean }): boolean {
   if (!has || !parts.chat) return false;
   void Shell.chat(o).catch(() => {});
   return true;
@@ -817,7 +818,8 @@ export async function startShell(): Promise<void> {
     else if (e.action === "laneSync") void (e.lane === "watch" ? syncWatchNow() : syncStravaNow()).finally(() => void Shell.changed().catch(() => {}));
     else if (e.action === "chat") {
       // The native chat when it's on (the iPhone has the page's too); else the page's.
-      if (shellChat({ conversation: e.conversation, prefill: e.prefill })) location.hash = "#chat";
+      // a question from the home screen (send): asked at once, in a new conversation
+      if (shellChat({ conversation: e.conversation, prefill: e.prefill, ...(e.send ? { send: true } : {}) })) location.hash = "#chat";
       else webUi.openChat?.({ conversation: e.conversation, prefill: e.prefill, focus: true });
     }
     else if (e.action === "sync") void syncAllNow().finally(() => void Shell.changed().catch(() => {}));
