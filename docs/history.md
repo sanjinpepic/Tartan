@@ -1303,3 +1303,16 @@ The owner's go-ahead on three points from the 2.65 review:
   Tartan's rules or with the coach, planning out loud, as on Android.
 - **The face builder, native**: a watch face designed with its preview in view, saved and installed
   on the watch.
+
+## Anxiety before and after runs (24 Dec 2026)
+
+- **What:** the coach asks before a run and after it, 1 to 5, and says each week what running did to
+  it. Off by default (`prefs.anxiety` in the schedule). `src/anxiety.ts` holds the pairing, the weeks
+  and every sentence, so the PC, Android and iPhone say the same; kept in `coach/anxiety.json`, merged
+  by key over the phone and PC link (a side from before this just doesn't send it).
+- **Pairing:** a "before" counts for the run that starts within 12 hours of it, and never for two; an
+  "after" belongs to its run. The week's change uses only runs with both answers.
+- **Careful with the words:** weeks of more and less running are only compared after three of each, and
+  as things that go together, not cause and effect. It never moves the plan or readiness.
+- **Checks:** engine, web and Android tested. The iPhone screens are written to match and haven't been
+  built yet: build them in Xcode before a release.

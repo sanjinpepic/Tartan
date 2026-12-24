@@ -6,6 +6,7 @@ import { app, hooks, lastThenFresh } from "../state.ts";
 import type { Dashboard, PlanView, WeekView } from "../types.ts";
 import type { Durability } from "../../src/durability.ts";
 import { activityRow } from "./activities.ts";
+import { anxietyCard, readAnxiety } from "./anxiety.ts";
 import { bodyLink, largeTitle, takeawayRow } from "./today.ts";
 
 const RANGES = [
@@ -59,6 +60,7 @@ export async function renderTrends(root: HTMLElement): Promise<void> {
         ...(d.targets?.race ? [racePrediction(d.targets.race)] : []),
         raceShapeCard(Math.round(want / 7), d.targets?.race?.distance_km),
         weeklyCard(d),
+        anxietySlot(Math.round(want / 7)),
         el("div", { class: "grid-2" }, fitnessTrendCard(d), consistencyCard(d)),
         el("div", { class: "grid-2" }, zonesCard(d), efficiencyCard(d)),
         durabilityCard(Math.round(want / 7)),
@@ -71,6 +73,16 @@ export async function renderTrends(root: HTMLElement): Promise<void> {
     });
   };
   await draw();
+}
+
+/** Anxiety before and after runs: arrives on its own, and isn't there while the questions are off. */
+function anxietySlot(weeks: number): HTMLElement {
+  const slot = el("div", { hidden: true });
+  void readAnxiety(Math.min(53, weeks)).then((v) => {
+    const card = v && anxietyCard(v);
+    if (card) slot.replaceWith(card);
+  });
+  return slot;
 }
 
 function totalsRow(d: Dashboard): HTMLElement {

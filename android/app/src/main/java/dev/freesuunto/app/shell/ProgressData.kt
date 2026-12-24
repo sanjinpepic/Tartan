@@ -187,6 +187,8 @@ class ProgressModel(private val scope: CoroutineScope, private val get: suspend 
     val dayLoads = mutableStateMapOf<Int, List<DayLoad>>()
     val durability = mutableStateMapOf<Int, Durab>()
     val weeks = mutableStateMapOf<String, WeekV>()
+    /** Anxiety before and after runs (Anxiety.kt), by range. */
+    val anxious = mutableStateMapOf<Int, Anxious>()
     /** Your season (GET /api/season), by range: year or plan. */
     val season = mutableStateMapOf<String, Season>()
     private var readOn: String? = null
@@ -198,7 +200,7 @@ class ProgressModel(private val scope: CoroutineScope, private val get: suspend 
     }
 
     fun forget() {
-        dash.clear(); shape.clear(); dayLoads.clear(); durability.clear(); weeks.clear(); season.clear()
+        dash.clear(); shape.clear(); dayLoads.clear(); durability.clear(); weeks.clear(); anxious.clear(); season.clear()
     }
 
     /** What the range (or the week) shows, read if it isn't yet. */
@@ -222,10 +224,12 @@ class ProgressModel(private val scope: CoroutineScope, private val get: suspend 
             val d = scope.async { get("/api/dashboard?days=$r") }
             val s = scope.async { get("/api/race-shape?weeks=$n") }
             val g = scope.async { get("/api/days?days=${gridWeeks * 7}") }
+            val a = scope.async { get("/api/anxiety?weeks=${(r / 7).coerceIn(4, 53)}") }
             val u = scope.async { get("/api/durability?weeks=${maxOf(8, r / 7)}") }
             d.await()?.let { runCatching { parseDash(it) }.getOrNull() }?.let { dash[r] = it }
             s.await()?.let { runCatching { parseShape(it) }.getOrNull() }?.let { shape[r] = it }
             g.await()?.let { runCatching { parseDays(it) }.getOrNull() }?.let { dayLoads[r] = it }
+            a.await()?.let { runCatching { parseAnxious(it) }.getOrNull() }?.let { anxious[r] = it }
             u.await()?.let { runCatching { parseDurability(it) }.getOrNull() }?.let { durability[r] = it }
         }
     }

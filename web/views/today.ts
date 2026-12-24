@@ -14,6 +14,8 @@ import { dragToClose } from "./detail.ts";
 import { scanAndPair } from "../lib/pairing.ts";
 import { shoesNote } from "./shoes.ts";
 import { feelingLine } from "./notes.ts";
+import { askCard, readAnxiety } from "./anxiety.ts";
+import type { AnxietyView } from "../../src/anxiety.ts";
 import { areaName, areaPicker } from "../lib/areas.ts";
 import type { PainArea } from "../../src/readiness.ts";
 
@@ -60,6 +62,8 @@ export async function renderToday(root: HTMLElement): Promise<void> {
   const vitals = vitalsStrip();
   // Shoes, once: the pairs found on Strava, or which shoes you run in (web/views/shoes.ts).
   let shoes: HTMLElement | null = null;
+  // How anxious you feel before and after a run, when that's on (web/views/anxiety.ts).
+  let anxiety: AnxietyView | null = null;
   const draw = (t: TodayView, cached: boolean) => {
     shown = t;
     const worth = t.takeaways.length ? takeawayRow(t.takeaways, "Worth knowing") : null;
@@ -73,9 +77,11 @@ export async function renderToday(root: HTMLElement): Promise<void> {
     const last = lastCard(t.last);
     const week = weekCard(t.week, t.targets, planWeek);
     const hint = pairHint();
+    const ask = anxiety ? askCard(anxiety, (v) => (anxiety = v)) : null;
+    const askAfter = (anxiety?.ask ?? anxiety?.said)?.when === "after";
     const order = justIn(t.last)
-      ? [last, session, race && rw ? race : null, ready, race && !rw ? race : null, week]
-      : [session, race && rw ? race : null, ready, race && !rw ? race : null, el("div", { class: "grid-2" }, last, week)];
+      ? [last, askAfter ? ask : null, session, askAfter ? null : ask, race && rw ? race : null, ready, race && !rw ? race : null, week]
+      : [session, ask, race && rw ? race : null, ready, race && !rw ? race : null, el("div", { class: "grid-2" }, last, week)];
     body.replaceChildren(...order.filter((x): x is HTMLElement => !!x), ...(worth ? [worth] : []), ...(shoes ? [shoes] : []), ...(hint ? [hint] : []));
     if (cached || !body.dataset.drawn) revealOnScroll(body);
     body.dataset.drawn = "1";
@@ -85,6 +91,10 @@ export async function renderToday(root: HTMLElement): Promise<void> {
     if (shown && body.isConnected) draw(shown, false);
   };
   void refreshPlan();
+  void readAnxiety().then((v) => {
+    anxiety = v;
+    if (v?.on && shown && body.isConnected) draw(shown, false);
+  });
   void shoesNote().then((n) => {
     shoes = n;
     if (n && shown && body.isConnected) draw(shown, false);

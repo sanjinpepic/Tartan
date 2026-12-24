@@ -148,13 +148,15 @@ final class ProgressModel {
     var shape: [Int: [ShapeLine]] = [:]
     var durability: [Int: Durab] = [:]
     var weeks: [String: WeekV] = [:]
+    /** Anxiety before and after runs (Anxiety.swift), by range. */
+    var anxious: [Int: Anxious] = [:]
     @ObservationIgnored private var readOn: String?
     @ObservationIgnored private var asked: Set<String> = []
 
     init(engine: EngineBridge) { self.engine = engine }
 
     func forget() {
-        dash = [:]; shape = [:]; durability = [:]; weeks = [:]; asked = []
+        dash = [:]; shape = [:]; durability = [:]; weeks = [:]; anxious = [:]; asked = []
     }
 
     /** What the range (or the week) shows, read if it isn't yet. */
@@ -178,9 +180,11 @@ final class ProgressModel {
         Task {
             async let d = engine.get("/api/dashboard?days=\(r)")
             async let s = engine.get("/api/race-shape?weeks=\(min(52, max(8, r / 7)))")
+            async let a = engine.get("/api/anxiety?weeks=\(min(53, max(4, r / 7)))")
             async let u = engine.get("/api/durability?weeks=\(max(8, r / 7))")
             if let j = await d, let v = parseDash(j) { dash[r] = v; if !v.weeks.isEmpty { Launch.ready("trends") } } else { asked.remove("r\(r)") }
             if let j = await s { shape[r] = parseShape(j) }
+            if let j = await a, let v = parseAnxious(j) { anxious[r] = v }
             if let j = await u { durability[r] = parseDurability(j) }
         }
     }

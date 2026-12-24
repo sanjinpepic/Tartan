@@ -175,6 +175,10 @@ fun TodayScreen(today: Today?, refreshing: Boolean, actions: TodayActions, date:
                     val moment = today.milestones.firstOrNull { it.id !in away && (it.activity == null || it.activity !in away) }
                     // The top: what today is and how you are, your race, the week. A run just in leads.
                     if (justIn) last()
+                    // How anxious you feel, when you've asked the coach to ask: after a run by the run, before one by the session.
+                    val anx = more?.anxious?.takeIf { it.on && (it.ask != null || it.said != null) }
+                    val anxAfter = anx != null && !(anx.ask?.before ?: anx.said?.before ?: true)
+                    if (anx != null && anxAfter) AnxietyAsk(more, Modifier.reveal(i++))
                     // A new milestone: one quiet card, the most notable first, for a couple of days.
                     // Put away, it collapses (the cards under it close the gap); the next one, if any, fades in in its place.
                     val held = remember { androidx.compose.runtime.mutableStateOf(moment) }
@@ -200,7 +204,9 @@ fun TodayScreen(today: Today?, refreshing: Boolean, actions: TodayActions, date:
                             if (mo != null) MilestoneCard(mo, Modifier, { actions.openActivity(it) }) { away = away + listOfNotNull(mo.id, mo.activity); more?.putAway(mo.id) }
                         }
                     }
-                    sessions(); week(); ready(); raceLater()
+                    sessions()
+                    if (anx != null && !anxAfter) AnxietyAsk(more, Modifier.reveal(i++))
+                    week(); ready(); raceLater()
                     WeekCard(today.week, date, Modifier.reveal(i++)) { actions.go("trends/week") }
                     // The rest, folded: the numbers behind the verdict, the last workout, what's worth
                     // knowing and the notes, with a line saying what's in there.

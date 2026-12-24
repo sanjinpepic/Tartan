@@ -339,6 +339,15 @@ function timesSection(initial: ScheduleView | null, hasPlan: boolean): HTMLEleme
       }
     }
 
+    // How anxious you feel before and after a run: Today asks, Progress shows the weeks.
+    const anx = switchBtn(!!p.anxiety, "Ask about anxiety before and after runs");
+    anx.onclick = () => {
+      anx.disabled = true;
+      anx.setAttribute("aria-checked", String(!p.anxiety));
+      trySave({ anxiety: !p.anxiety }, p.anxiety ? "Your coach won't ask about anxiety. Your answers are kept." : "Your coach asks on Today, before a run and after it.");
+    };
+    nodes.push(el("div", { class: "switch-row" }, el("div", {}, el("h3", {}, "Anxiety before and after runs"), el("p", { class: "sub" }, "Your coach asks how anxious you feel, 1 to 5, and Progress shows what running does to it each week. Kept with your data. Your coach reads it, and so does an AI you've connected.")), anx));
+
     const ics = el("button", { type: "button", class: "btn tonal" }, icon("down", "ic sm"), "Calendar file (.ics)");
     ics.disabled = !v.slots.length;
     ics.onclick = () =>

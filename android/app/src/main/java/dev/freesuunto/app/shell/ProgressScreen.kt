@@ -122,7 +122,7 @@ fun ProgressScreen(m: ProgressModel, actions: ProgressActions, navSpace: Boolean
                         if (w == null) Loading() else WeekView(w, actions, onStep = { to, fwd -> forward = fwd; m.weekOf = to })
                     } else {
                         val d = m.dash[r]
-                        if (d == null) Loading() else RangeView(r, d, m.shape[r], m.dayLoads[r], m.durability[r], actions)
+                        if (d == null) Loading() else RangeView(r, d, m.shape[r], m.dayLoads[r], m.durability[r], m.anxious[r], actions)
                     }
                     // This year or this plan, briefly, to look back on and share.
                     SeasonRow { seasonOpen = true }
@@ -198,7 +198,7 @@ private fun n0(x: Double) = String.format(Locale.getDefault(), "%.0f", x)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RangeView(range: Int, d: Dash, shape: List<ShapeLine>?, days: List<DayLoad>?, dur: Durab?, actions: ProgressActions) {
+private fun RangeView(range: Int, d: Dash, shape: List<ShapeLine>?, days: List<DayLoad>?, dur: Durab?, anxious: Anxious?, actions: ProgressActions) {
     val cs = MaterialTheme.colorScheme
     val data = LocalData.current
     var i = 0
@@ -239,6 +239,8 @@ private fun RangeView(range: Int, d: Dash, shape: List<ShapeLine>?, days: List<D
             )
         }
     }
+    // What running does to anxiety, week by week, when the coach asks about it.
+    anxious?.takeIf { it.on }?.let { a -> Card(Modifier.reveal(i++), stringResource(R.string.anxiety_title), how = stringResource(R.string.anxiety_how)) { AnxietyWeeks(a) } }
     // Fitness.
     Card(Modifier.reveal(i++), stringResource(R.string.common_fitness), d.fitness.let { s ->
         if (s.size < 2) "" else {

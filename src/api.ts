@@ -17,6 +17,7 @@ import { StravaRateLimitError, type StravaAthlete } from "./strava/client.ts";
 import { routineOf } from "./strength/exercises.ts";
 import { nigglePattern, recentFeelings, RunNotes } from "./run-notes.ts";
 import { CheckIns, readiness, todayReadiness } from "./readiness.ts";
+import { Anxiety, sinceFor } from "./anxiety.ts";
 import { freshBest, todayMark } from "./today-mark.ts";
 import { loadMilestones, onToday, putAway } from "./milestones.ts";
 import { seasonRecap } from "./season.ts";
@@ -123,6 +124,12 @@ export function createApi(o: ApiOptions): Api {
   const faces = new Faces(disk);
   const checkins = new CheckIns(disk);
   const notes = new RunNotes(disk);
+  const anxiety = new Anxiety(disk);
+  /** Anxiety before and after runs: what to ask now, and week by week (src/anxiety.ts). */
+  const anxietyView = async (weeks = 12) => {
+    const [prefs, rows, plan] = await Promise.all([readPrefs(disk), library.activities({ since: sinceFor(today(), weeks) }), plans.view().catch(() => null)]);
+    return anxiety.view({ on: prefs.anxiety, rows, plan, today: today(), weeks });
+  };
   const health = new Health(disk);
   const memory = new Memory(disk);
   /** The body signals (src/signals.ts): the one place readiness, Today and the coach read the body from. */
@@ -468,6 +475,23 @@ export function createApi(o: ApiOptions): Api {
       },
     ],
     ["DELETE", "/api/notes/:id", async (_r, p) => (await notes.remove(p.id!), Response.json({ ok: true }))],
+    // ---------------------------------------------------------------- anxiety before and after runs (src/anxiety.ts)
+    ["GET", "/api/anxiety", async (_r, _p, q) => Response.json(await anxietyView(Math.max(4, Math.min(53, Math.round(Number(q.get("weeks") ?? 12)) || 12))))],
+    [
+      // An answer: {when: before|after, level 1-5, run (after)}; without a level, Not now.
+      "PUT",
+      "/api/anxiety",
+      async (req) => {
+        const b = (await req.json().catch(() => ({}))) as { when?: string; level?: number; run?: string };
+        try {
+          const run = b.run ? await library.find(String(b.run)) : undefined;
+          await anxiety.save({ when: String(b.when ?? ""), ...(b.level == null ? {} : { level: b.level }), ...(run ? { run } : {}) }, await library.activities({ since: sinceFor(today(), 1) }));
+        } catch (e) {
+          return Response.json({ error: (e as Error).message }, { status: 400 });
+        }
+        return Response.json(await anxietyView());
+      },
+    ],
     // ---------------------------------------------------------------- shoes (src/shoes.ts)
     ["GET", "/api/shoes", async () => Response.json(await shoesNow(library))],
     [
@@ -1348,8 +1372,11 @@ export function createApi(o: ApiOptions): Api {
         if (await isSample(disk)) return Response.json({ notes: [] });
         const rows = await library.activities({ since: new Date(Date.now() - 2 * 86400_000).toISOString().slice(0, 10) });
         const ids = await claimNewRuns(disk, rows, (s) => sportFamily(s) === "run");
-        if (!ids.length || (await readPrefs(disk)).notify.run === false) return Response.json({ notes: [] });
+        const prefs = await readPrefs(disk);
+        if (!ids.length || prefs.notify.run === false) return Response.json({ notes: [] });
         const view = await plans.view();
+        // The newest run, when the coach wants to know how it left you (Today asks; the note points there).
+        const asks = prefs.anxiety ? (await anxietyView().catch(() => null))?.ask?.run : undefined;
         const notes = [];
         for (const id of ids) {
           const run = rows.find((r) => r.id === id)!;
@@ -1367,7 +1394,7 @@ export function createApi(o: ApiOptions): Api {
           const ms = (await moments(id, view)) ?? [];
           const w = afterRunWords(run, f, nextDay(view, new Date(run.start).toLocaleDateString("sv"), view.today), ms);
           const worded = b.coach ? await coach.afterRunWords(w.text, w.facts).catch(() => null) : null;
-          notes.push({ id, title: w.title, text: worded ?? w.text, by: worded ? "coach" : "rules" });
+          notes.push({ id, title: w.title, text: `${worded ?? w.text}${id === asks ? " How do you feel now? Tap to say." : ""}`, by: worded ? "coach" : "rules", ...(id === asks ? { ask: true } : {}) });
         }
         return Response.json({ notes });
       },

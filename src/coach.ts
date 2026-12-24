@@ -32,6 +32,8 @@ import { chatClaude } from "./coach/turn-claude.ts";
 import { chatGemini } from "./coach/turn-gemini.ts";
 import { chatLocal, localSystem } from "./coach/turn-local.ts";
 import { VOICE_LINE } from "./coach/prompt.ts";
+import { Anxiety, rate, reviewFacts, runsOf, sinceFor } from "./anxiety.ts";
+import { readPrefs } from "./schedule.ts";
 
 // The coach's public surface: everything the app, the API and the tests import from here.
 export { COACH_MODELS, COACH_PROVIDERS, planModelFor, type CoachSettings, type Planner, type Provider } from "./coach/settings.ts";
@@ -63,7 +65,7 @@ export class Coach {
     // Read-only data tools, plus one write: the coach's own plan file.
     this.tools = [
       // Plus ticking a session off ("I did it, the watch stayed home"), swapping one on the day, and the time you have.
-      ...dataTools(lib, { allowSync: false }).filter((t) => t.readOnly || ["mark_plan_session", "swap_plan_session", "log_workout", "remove_logged_workout", "set_training_availability", "set_training_times", "remember", "update_memory", "forget_memory"].includes(t.name)),
+      ...dataTools(lib, { allowSync: false }).filter((t) => t.readOnly || ["mark_plan_session", "swap_plan_session", "log_workout", "remove_logged_workout", "log_anxiety", "set_training_availability", "set_training_times", "remember", "update_memory", "forget_memory"].includes(t.name)),
       saveTrainingPlanTool(this),
       makeRouteTool(this),
       routeFromRunTool(this),
@@ -685,6 +687,23 @@ export class Coach {
     yield* this.chat(null, asked, { title: `Training plan, ${t}`, instructions, provider: planner });
   }
   /**
+   * Anxiety before and after runs in words, when the athlete tracks it: the week before Monday
+   * `reviewed`, or where it stands now. Empty otherwise, or when it can't be read.
+   */
+  async anxietyFacts(reviewed?: string): Promise<string[]> {
+    try {
+      if (!(await readPrefs(this.lib.disk)).anxiety) return [];
+      const store = new Anxiety(this.lib.disk);
+      const rows = await this.lib.activities({ since: sinceFor(today(), 15) });
+      if (reviewed) return reviewFacts(rate(runsOf(rows), await store.entries()), new Date(Date.parse(`${reviewed}T12:00:00Z`) - 7 * 86400_000).toISOString().slice(0, 10));
+      const v = await store.view({ on: true, rows, plan: null, today: today() });
+      return [...v.lines, ...(v.care ? [v.care] : [])];
+    } catch {
+      return [];
+    }
+  }
+
+  /**
    * The weekly review: in the plan's own conversation, the coach looks back at the week (what
    * was done or missed, how the structured sessions went, readiness, load) and changes the
    * coming week when it should, saving the whole plan; otherwise it leaves the plan alone.
@@ -693,8 +712,11 @@ export class Coach {
     const current = await this.plans.current();
     if (!current) return yield { type: "error", message: "No plan to review." };
     const planner = await this.planner();
+    // What running did to their anxiety that week, when they track it (src/anxiety.ts).
+    const felt = await this.anxietyFacts(week);
+    const anxiety = felt.length ? `They track how anxious they feel before and after runs (1 calm, 5 very anxious): ${felt.join(" ")} Say what running did to it that week in one sentence, as what went together and not as cause; pass on any advice to talk to someone. Never change the plan because of it.` : "";
     if (planner === "rules") {
-      const instructions = `Weekly review for the week before Monday ${week}: from the plan (done, missed) and readiness, say in two or three short sentences, without lists, what last week showed and what to keep in mind for the coming week. You can't change the plan.`;
+      const instructions = `Weekly review for the week before Monday ${week}: from the plan (done, missed) and readiness, say in two or three short sentences, without lists, what last week showed and what to keep in mind for the coming week. You can't change the plan.${anxiety ? ` ${anxiety}` : ""}`;
       this.source = "weekly";
       return yield* this.chat(current.conversation ?? null, "How did my week go?", { title: `Weekly review, ${week}`, instructions });
     }
@@ -704,6 +726,7 @@ export class Coach {
       `Then decide whether the coming week (from Monday ${week}) should change: missed key sessions, sessions run too hard or too easy against their targets, high fatigue or poor readiness, or a big week done well. If it should, save the whole plan with save_training_plan, keeping past days as they were and changing only what the change needs, with change_note and each changed session's why from the data; the athlete accepts it on the Coach tab. If not, don't save.`,
       `If the week taught something lasting about the athlete (how they take a hard week, a niggle that keeps coming back, when they really train), keep it with remember or update_memory.`,
       `Answer in two or three short sentences, without lists: what last week showed, and what you suggest for the coming week and why (or that it stays as planned).`,
+      ...(anxiety ? [anxiety] : []),
     ].join("\n");
     this.source = "weekly";
     // In the plan's own conversation when the planner wrote it there; else a new one on the planner.

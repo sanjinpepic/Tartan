@@ -22,7 +22,7 @@ struct ProgressScreen: View {
                     if m.range == 7 {
                         if let w = m.weeks[m.weekOf ?? ""] { ProgressWeek(w: w, m: m, shell: shell) } else { loading }
                     } else if let d = m.dash[m.range] {
-                        RangeView(d: d, shape: m.shape[m.range], dur: m.durability[m.range], shell: shell)
+                        RangeView(d: d, shape: m.shape[m.range], dur: m.durability[m.range], anxious: m.anxious[m.range], shell: shell)
                     } else {
                         loading
                     }
@@ -128,6 +128,7 @@ private struct RangeView: View {
     let d: Dash
     let shape: [ShapeLine]?
     let dur: Durab?
+    let anxious: Anxious?
     let shell: ShellModel
 
     var body: some View {
@@ -170,6 +171,10 @@ private struct RangeView: View {
         if let r = d.race { RaceInfoCard(r: r) }
         if let s = shape, !s.isEmpty { RaceShape(lines: s, raceKm: d.race?.km) }
         if !d.weeks.isEmpty { weekly }
+        // What running does to anxiety, week by week, when the coach asks about it.
+        if let a = anxious, a.on {
+            PCard(title: "Anxiety and running", how: "The average of your own answers, over runs where you gave both. It isn't a test or a diagnosis.") { AnxietyWeeks(v: a) }
+        }
         fitness
         consistency
         intensity

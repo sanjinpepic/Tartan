@@ -264,6 +264,8 @@ export interface ScheduleView {
     remind: { on: boolean; before_min: number; after?: boolean };
     calendar: { on: boolean; calendar_id?: string; calendar_name?: string };
     notify?: { morning: boolean; morning_at: string; review: boolean; run: boolean };
+    /** The coach asks how anxious you feel before and after a run. */
+    anxiety?: boolean;
   };
   today: string;
   morning?: { readiness: string | null; proposed: number; plan: boolean };

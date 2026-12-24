@@ -175,6 +175,7 @@ Tools:
 | `save_training_plan` | Write or change that plan (earlier versions are kept) |
 | `mark_plan_session` | Tick a session off by hand, or undo it |
 | `check_in` | Keep this morning's check from what you said ("my legs are heavy", "my knee is sore"); readiness updates at once |
+| `get_anxiety`, `log_anxiety` | How anxious you felt before and after runs, week by week; keep an answer, or turn the questions on or off |
 | `note_run` | A win, a niggle (with where) or a note on a run, as the app's run notes |
 | `set_training_availability` | Days and hours a week, long-run day, constraints |
 | `get_training_times`, `set_training_times` | When you usually train (weekdays, weekends, a day of its own) and the next sessions at those times |
@@ -316,6 +317,17 @@ Today's readiness card asks two things each morning: how you slept and how your 
 your training load it says whether you're ready, should go easy or rest, and on a bad day with a
 hard session planned it offers to swap it for an easy run (undoable). The swap is what the coach
 sees and what goes to your watch.
+
+### Anxiety before and after runs
+
+Off until you turn it on (Settings → Training, or tell the coach "ask me about my anxiety"). Then
+Today asks how anxious you feel before a planned run and again when the run comes in, 1 (calm) to
+5 (very anxious), one tap or Not now. Progress shows each week before against after, whether you're
+starting runs calmer than the week before, and, after six full weeks, whether the weeks you run more
+are the calmer ones. The coach's weekly review says it too. It's an average of your own answers, not
+a test or a diagnosis: it never changes your plan or readiness, and when it stays high for two weeks
+it says to talk to someone. The answers are kept with the rest of your data and follow the phone and
+PC link; the coach and MCP agents read them as `get_anxiety`. Notifications never name it.
 
 ### Body: heart rate, sleep and blood oxygen
 

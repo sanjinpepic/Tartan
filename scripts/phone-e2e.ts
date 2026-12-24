@@ -832,7 +832,13 @@ try {
     await page.waitForSelector('section.times .chip[aria-checked="true"]:has-text("After work")');
     if (!/Next: .+ at (18:00|09:00)\./.test(await card.innerText())) throw new Error(`no next session at your time: ${await card.innerText()}`);
     // The web has no reminders or calendar switches (they're the phone's): only the .ics file.
-    if (await card.getByRole("switch").count()) throw new Error("reminder or calendar switches showed outside the app");
+    // Anxiety before and after runs is asked on Today, so its switch is everywhere, off until turned on.
+    const switches = await card.getByRole("switch").evaluateAll((els) => els.map((e) => `${e.getAttribute("aria-label")}: ${e.getAttribute("aria-checked")}`));
+    if (switches.join() !== "Ask about anxiety before and after runs: false") throw new Error(`reminder or calendar switches showed outside the app: ${switches.join(", ")}`);
+    await card.getByRole("switch").click();
+    await page.waitForSelector('section.times .switch[aria-checked="true"]');
+    await card.getByRole("switch").click();
+    await page.waitForSelector('section.times .switch[aria-checked="false"]');
     const [download] = await Promise.all([page.waitForEvent("download"), card.getByRole("button", { name: "Calendar file (.ics)" }).click()]);
     const ics = await (await download.createReadStream()).toArray().then((b) => Buffer.concat(b).toString());
     const starts = [...ics.matchAll(/DTSTART:(\d{8})T(\d{6})/g)].map((m) => ({ dow: new Date(`${m[1]!.slice(0, 4)}-${m[1]!.slice(4, 6)}-${m[1]!.slice(6)}T12:00:00Z`).getUTCDay(), time: m[2] }));

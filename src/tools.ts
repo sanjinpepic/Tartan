@@ -4,6 +4,7 @@
  */
 import { NOTE_TAGS, recentFeelings, RunNotes } from "./run-notes.ts";
 import { CheckIns, PAIN_AREAS, todayReadiness } from "./readiness.ts";
+import { AFTER_MS, Anxiety, rate, runsOf, sinceFor } from "./anxiety.ts";
 import { loadBody } from "./fatigue.ts";
 import { Lifts, nextWeights, records } from "./strength/log.ts";
 import { Health } from "./health.ts";
@@ -333,6 +334,49 @@ export function dataTools(lib: Library, opts: DataToolOptions = {}): DataTool[] 
           const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
           const note = await new RunNotes(lib.disk).add({ run: run.id, date, tag: a.tag, text: a.text, area: a.area });
           return { kept: note, run: { id: run.id, name: run.name ?? run.sport, date } };
+        },
+        false,
+      ),
+      local: true,
+    },
+
+    tool(
+      "get_anxiety",
+      "How anxious the athlete felt before and after their runs, in their own numbers (1 calm, 2 a little, 3 anxious, 4 quite, 5 very), and what running does to it week by week. `on`: they asked to be asked; `ask`: a question still open (before today's run, or after the run that just came in); `weeks`: each week's runs, km, the averages before and after over runs with both answers (`change` under zero is lower after running) and `arriving`, the average before a run; `lines`, `amount` (weeks with more running against weeks with less, once there are enough) and `care` in words; `runs`: the latest rated runs. A few answers are a hint, not proof, and never a diagnosis.",
+      { weeks: z.number().int().min(4).max(53).optional().describe("how far back, default 12") },
+      async ({ weeks }) => {
+        const n = weeks ?? 12;
+        const a = new Anxiety(lib.disk);
+        const [prefs, rows, plan, entries] = await Promise.all([readPrefs(lib.disk), lib.activities({ since: sinceFor(today(), n) }), plans.view().catch(() => null), a.entries()]);
+        const v = await a.view({ on: prefs.anxiety, rows, plan, today: today(), weeks: n });
+        const runs = rate(runsOf(rows), entries).filter((r) => r.before || r.after).slice(-20).reverse().map((r) => ({ id: r.id, date: r.date, name: r.name, km: r.km, before: r.before, after: r.after }));
+        return { ...v, runs };
+      },
+    ),
+    {
+      ...tool(
+        "log_anxiety",
+        "Keep how anxious the athlete says they feel before or after a run, 1 calm to 5 very anxious, as Today's question does. Only a number they gave or clearly agreed to: ask rather than guess. After is for the latest run unless you give its id. ask_me turns the coach's questions before and after runs on or off (\"ask me about my anxiety\", \"stop asking\"), with or without a number.",
+        {
+          when: z.enum(["before", "after"]).optional().describe("before the run they're about to do, or after one"),
+          level: z.number().int().min(1).max(5).optional().describe("1 calm, 2 a little, 3 anxious, 4 quite, 5 very"),
+          id: z.string().optional().describe("after: the run's id from list_activities; default the latest run"),
+          ask_me: z.boolean().optional().describe("ask before and after every run (true), or stop (false)"),
+        },
+        async (a) => {
+          if (a.level === undefined && a.ask_me === undefined) return { error: "Nothing to keep: give before or after with a level 1-5, or ask_me." };
+          if (a.level !== undefined && !a.when) return { error: "Before or after the run?" };
+          const store = new Anxiety(lib.disk);
+          if (a.level !== undefined) {
+            const run = a.when !== "after" ? null : a.id ? await lib.find(a.id).catch(() => null) : ((await lib.activities({ sport: "Run", limit: 1 }))[0] ?? null);
+            if (a.when === "after" && !run) return { error: a.id ? `No workout with id ${a.id}.` : "No run yet: it comes in with the next sync." };
+            // The run they mean may not be in yet: never put today's answer on an older run.
+            if (run && !a.id && !runsOf([run as Parameters<typeof runsOf>[0][number]]).some((r) => Date.now() - r.end <= AFTER_MS)) return { error: "Their latest run here ended more than 12 hours ago, so the one they mean isn't in yet: Today asks once it syncs. For an older run, give its id." };
+            await store.save({ when: a.when!, level: a.level, ...(run ? { run } : {}) }, await lib.activities({ since: sinceFor(today(), 1) }));
+          }
+          const prefs = a.ask_me === undefined ? await readPrefs(lib.disk) : await savePrefs(lib.disk, { anxiety: a.ask_me });
+          const v = await store.view({ on: prefs.anxiety, rows: await lib.activities({ since: sinceFor(today(), 12) }), plan: await plans.view().catch(() => null), today: today() });
+          return { on: v.on, said: v.said, ask: v.ask, lines: v.lines, care: v.care };
         },
         false,
       ),

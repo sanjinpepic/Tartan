@@ -174,6 +174,17 @@ private struct TrainingGroup: View {
                 toggle("After a run", "A line or two from the coach when a new run comes in: how it went and what's next.", t.runNote, ok: (on: "A note after each run.", off: "No note after runs.")) { on in ["notify": ["run": on]] }
             } header: { Text("Reminders") }
             Section {
+                // Asked on Today, not in a notification: it needs no permission.
+                Toggle(isOn: Binding(get: { t.anxiety }, set: { on in
+                    Task { await m.saveTimes(["anxiety": on], ok: on ? "Your coach asks on Today, before a run and after it." : "Your coach won't ask about anxiety. Your answers are kept.") }
+                })) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Anxiety before and after runs")
+                        Text("Your coach asks how anxious you feel, 1 to 5, and Progress shows what running does to it each week. Kept with your data. Your coach reads it, and so does an AI you've connected.").font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            Section {
                 Picker("I'd rather", selection: Binding(get: { t.badWeather }, set: { v in Task { await m.saveTimes(["bad_weather": v], ok: badWeatherSaid[v]) } })) {
                     Text("Run anyway").tag("run")
                     Text("Swim").tag("swim")

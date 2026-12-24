@@ -181,6 +181,8 @@ struct TodayCards: View {
         if t.sample { SampleBanner { Task { _ = await shell.engine.rpc("demo", ["op": "leave"]) } }.settleIn(0, on: first) }
         // One thing leads, by the moment: just back from a run, how it went.
         if justIn, let last = t.last { LastCard(last: last, shell: shell).settleIn(1, on: first) }
+        // How anxious you feel, when you've asked the coach to ask: after a run by the run, before one by the session.
+        if let a = today.anxious, a.shows, a.isAfter { AnxietyAskCard(v: a, today: today).settleIn(1, on: first) }
         // A new milestone: one quiet card, the most notable first, for a couple of days. Put away,
         // it folds up and the cards under it close the gap.
         if let m = today.moment(t) {
@@ -202,6 +204,7 @@ struct TodayCards: View {
             // No plan yet: one is a few taps away, by Tartan's own rules (no key needed).
             NoPlanCard(ended: t.planEnded) { shell.go("coach") }.settleIn(3, on: first)
         }
+        if let a = today.anxious, a.shows, !a.isAfter { AnxietyAskCard(v: a, today: today).settleIn(4, on: first) }
         if let race = t.race, let week = today.raceWeek {
             RaceWeekCard(race: race, week: week, open: openRaceWeek).settleIn(4, on: first)
         }

@@ -172,6 +172,8 @@ class TodayModel(private val scope: CoroutineScope, private val api: SettingsApi
     var check by mutableStateOf<Check?>(null)
     var vitals by mutableStateOf<Vitals?>(null)
     var raceWeek by mutableStateOf<RaceWeek?>(null)
+    /** Anxiety before and after a run, when that's on (Anxiety.kt). */
+    var anxious by mutableStateOf<Anxious?>(null)
     var shoes by mutableStateOf<ShoesNote?>(null)
     var pairHint by mutableStateOf(false)
     /** The last run's sheet model, for its finish ("Just in"). */
@@ -189,8 +191,10 @@ class TodayModel(private val scope: CoroutineScope, private val api: SettingsApi
     fun load(race: RaceGoal?, last: Last?, workoutApi: WorkoutApi) = scope.launch {
         val r = scope.async { api.get("/api/readiness") }
         val sh = scope.async { api.get("/api/shoes") }
+        val ax = scope.async { api.get("/api/anxiety") }
         val pr = scope.async { api.rpc("prefs") }
         r.await()?.let { runCatching { check = parseCheck(it) }; runCatching { vitals = parseVitals(it) } }
+        ax.await()?.let { runCatching { anxious = parseAnxious(it) } }
         if (race != null && (race.daysToGo ?: 99) in 0..7) {
             if (raceFor != race.json || raceWeek == null) api.rpc("raceWeek", JSONObject().put("race", JSONObject(race.json)))?.let { runCatching { raceWeek = parseRaceWeek(it); raceFor = race.json } }
         } else raceWeek = null
@@ -236,6 +240,21 @@ class TodayModel(private val scope: CoroutineScope, private val api: SettingsApi
         val p = if (clearPain) null else pain ?: c.pain
         b.put("pain", p?.let { JSONObject().put("area", it.first).put("level", it.second) } ?: JSONObject.NULL)
         send("/api/readiness", "PUT", b, changed)
+    }
+
+    /** How anxious before a run, or after `run`: 1 calm to 5 very anxious; null, not now. */
+    fun sayAnxious(before: Boolean, run: String?, level: Int?) {
+        busy = true
+        scope.launch {
+            val b = JSONObject().put("when", if (before) "before" else "after")
+            run?.let { b.put("run", it) }
+            level?.let { b.put("level", it) }
+            val (st, text) = api.send("/api/anxiety", "PUT", b.toString())
+            val err = runCatching { JSONObject(text).text("error") }.getOrNull()
+            if (st in 200..299 && err == null) runCatching { anxious = parseAnxious(text) }
+            else said = str(R.string.common_couldnt_save, err ?: str(R.string.common_didnt_go_through_status, st))
+            busy = false
+        }
     }
 
     /** Swap today's hard session for an easy run, or undo it. */

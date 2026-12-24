@@ -20,6 +20,8 @@ final class TodayModel {
     var check: Check?
     var vitals: Vitals?
     var raceWeek: RaceWeek?
+    /** Anxiety before and after a run, when that's on (Anxiety.swift). */
+    var anxious: Anxious?
     var shoes: ShoesNote?
     var pairHint = false
     var busy = false
@@ -89,6 +91,7 @@ final class TodayModel {
     private func loadMore(_ view: Today) async {
         async let r = engine.get("/api/readiness")
         async let sh = engine.get("/api/shoes")
+        async let ax = engine.get("/api/anxiety")
         async let pr = engine.rpc("prefs")
         let readiness = await r
         if let json = readiness, let c = parseCheck(json) {
@@ -98,6 +101,7 @@ final class TodayModel {
             if Launch.open == "choices" && c.choices != nil { Launch.ready("choices") }
         }
         if let json = readiness { vitals = parseVitals(json) }
+        if let json = await ax, let a = parseAnxious(json) { anxious = a }
         if let race = view.race, let d = race.daysToGo, (0...7).contains(d) {
             let key = jsonText(race.json)
             if raceFor != key || raceWeek == nil, case .success(let json) = await engine.rpc("raceWeek", ["race": race.json]) {
@@ -256,6 +260,22 @@ final class TodayModel {
             case .failure(let e): say("Couldn't get it: \(e.message)")
             }
             nudging = false
+        }
+    }
+
+    /** How anxious before a run, or after `run`: 1 calm to 5 very anxious; nil, not now. */
+    func sayAnxious(before: Bool, run: String?, level: Int?) {
+        var b: [String: Any] = ["when": before ? "before" : "after"]
+        if let run { b["run"] = run }
+        if let level { b["level"] = level }
+        busy = true
+        Task {
+            switch await engine.send("/api/anxiety", method: "PUT", body: b) {
+            case .success(let text):
+                if let a = parseAnxious(text) { withAnimation(Motion.settle) { anxious = a } }
+            case .failure(let e): say("Couldn't save: \(e.message)")
+            }
+            busy = false
         }
     }
 

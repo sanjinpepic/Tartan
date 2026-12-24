@@ -86,6 +86,6 @@ export async function* chatLocal(c: Coach, conv: Conversation, text: string, ins
 
 /** A model on the phone's instructions: the coach's, today, what it remembers, and this answer's own. */
 export async function localSystem(c: Coach, instructions?: string): Promise<string> {
-  const notes = await c.memory.prompt();
-  return [LOCAL_SYSTEM, `Today is ${today()}.`, notes ? `What you remember about the athlete:\n${notes.slice(0, 800)}` : "", instructions ? `Instructions for this answer: ${instructions.slice(0, 600)}` : ""].filter(Boolean).join("\n\n");
+  const [notes, felt] = await Promise.all([c.memory.prompt(), c.anxietyFacts()]);
+  return [LOCAL_SYSTEM, `Today is ${today()}.`, felt.length ? `Anxiety before and after their runs, in their own numbers (1 calm, 5 very anxious): ${felt.join(" ").slice(0, 500)}` : "", notes ? `What you remember about the athlete:\n${notes.slice(0, 800)}` : "", instructions ? `Instructions for this answer: ${instructions.slice(0, 600)}` : ""].filter(Boolean).join("\n\n");
 }

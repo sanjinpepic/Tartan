@@ -136,7 +136,7 @@ const MERGED: Record<string, (a: string, b: string) => string> = {
   },
 };
 /** Kept in step by their own merges (syncWith, and the coach's notes through their API). */
-const OWN_MERGE = new Set([...PLAN_FILES, "strength/log.json", "coach/checkins.json", "coach/memory.json"]);
+const OWN_MERGE = new Set([...PLAN_FILES, "strength/log.json", "coach/checkins.json", "coach/anxiety.json", "coach/memory.json"]);
 /** How much training a side holds: Strava workouts and watch logbook entries. */
 const weight = (list: FileEntry[]) => list.filter((e) => /^strava\/activities\/|\/logbook\/.*summary/.test(e.path)).length;
 
@@ -261,12 +261,15 @@ export async function receive(disk: Disk, path: string, data: Uint8Array, mtime:
 
 const LIFTS = "strength/log.json";
 const CHECKINS = "coach/checkins.json";
+const ANXIETY = "coach/anxiety.json";
 
 export interface LinkState {
   /** When the plan last changed on that device (ms), and its files. */
   plan: { at: number; files: Record<string, string | null> };
   lifts: Record<string, { started?: string; finished?: string } & Record<string, unknown>>;
   checkins: Record<string, Record<string, unknown>>;
+  /** Anxiety before and after runs, by answer; left out when there's none (and by versions before it). */
+  anxiety?: Record<string, Record<string, unknown>>;
 }
 
 export async function readState(disk: Disk): Promise<LinkState> {
@@ -276,7 +279,8 @@ export async function readState(disk: Disk): Promise<LinkState> {
     files[p] = await disk.readText(p);
     at = Math.max(at, (await disk.stat(p))?.mtime ?? 0);
   }
-  return { plan: { at, files }, lifts: (await readJson(disk, LIFTS)) ?? {}, checkins: (await readJson(disk, CHECKINS)) ?? {} };
+  const anxiety = await readJson<NonNullable<LinkState["anxiety"]>>(disk, ANXIETY);
+  return { plan: { at, files }, lifts: (await readJson(disk, LIFTS)) ?? {}, checkins: (await readJson(disk, CHECKINS)) ?? {}, ...(anxiety ? { anxiety } : {}) };
 }
 
 /** Day by day: both sides' days, the newer entry where both have one. */
@@ -289,12 +293,13 @@ export function mergeDays<T extends Record<string, unknown>>(a: Record<string, T
 const liftStamp = (x: { started?: string; finished?: string }) => x.finished ?? x.started ?? "";
 const checkinStamp = (x: Record<string, unknown>) => String(x.at ?? JSON.stringify(x));
 
-/** Both sides as one: the newer plan, every day's lifts and check-ins. */
+/** Both sides as one: the newer plan, every day's lifts and check-ins, every answer on anxiety. */
 export function merge(mine: LinkState, theirs: LinkState): LinkState {
   return {
     plan: theirs.plan.at > mine.plan.at ? theirs.plan : mine.plan,
     lifts: mergeDays(mine.lifts, theirs.lifts, liftStamp),
     checkins: mergeDays(mine.checkins, theirs.checkins, checkinStamp),
+    ...(mine.anxiety || theirs.anxiety ? { anxiety: mergeDays(mine.anxiety ?? {}, theirs.anxiety ?? {}, checkinStamp) } : {}),
   };
 }
 
@@ -308,8 +313,8 @@ export async function writeState(disk: Disk, s: LinkState): Promise<boolean> {
       await disk.write(p, text ?? "null");
       changed = true;
     }
-  for (const [p, next, now] of [[LIFTS, s.lifts, cur.lifts], [CHECKINS, s.checkins, cur.checkins]] as const) {
-    if (JSON.stringify(next) === JSON.stringify(now)) continue;
+  for (const [p, next, now] of [[LIFTS, s.lifts, cur.lifts], [CHECKINS, s.checkins, cur.checkins], [ANXIETY, s.anxiety, cur.anxiety]] as const) {
+    if (!next || JSON.stringify(next) === JSON.stringify(now)) continue;
     await disk.write(p, JSON.stringify(next));
     changed = true;
   }

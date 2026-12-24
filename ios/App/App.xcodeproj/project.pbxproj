@@ -63,6 +63,7 @@
 		5B218CC9836BC650E4BCC592 /* SettingsMore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E679AB27FA07A8A9803D43B9 /* SettingsMore.swift */; };
 		32EB4806CCABE73742480EF4 /* SettingsShoes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2834344488E3815DCAE45411 /* SettingsShoes.swift */; };
 		6BE122A1A19756E70438FF37 /* Milestones.swift in Sources */ = {isa = PBXBuildFile; fileRef = E57D301445C224A2E05376AE /* Milestones.swift */; };
+		3C7E19A4D25B8F6011E4A9C2 /* Anxiety.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F42D8B16A0C73E5548D1B07 /* Anxiety.swift */; };
 		397B171B83F6510BFD455208 /* ShareWorkout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49230F791AC73202D3703F04 /* ShareWorkout.swift */; };
 		434D994BB340695584B66D72 /* CoachPlanMaker.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4ECE218588D930AA4103F57 /* CoachPlanMaker.swift */; };
 		4D2E2353FC5DB3344E7E86CE /* FaceBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = F096A3D843811BE50B088F42 /* FaceBuilder.swift */; };
@@ -137,6 +138,7 @@
 		E679AB27FA07A8A9803D43B9 /* SettingsMore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsMore.swift; sourceTree = "<group>"; };
 		2834344488E3815DCAE45411 /* SettingsShoes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsShoes.swift; sourceTree = "<group>"; };
 		E57D301445C224A2E05376AE /* Milestones.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Milestones.swift; sourceTree = "<group>"; };
+		9F42D8B16A0C73E5548D1B07 /* Anxiety.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Anxiety.swift; sourceTree = "<group>"; };
 		49230F791AC73202D3703F04 /* ShareWorkout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareWorkout.swift; sourceTree = "<group>"; };
 		D4ECE218588D930AA4103F57 /* CoachPlanMaker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachPlanMaker.swift; sourceTree = "<group>"; };
 		F096A3D843811BE50B088F42 /* FaceBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaceBuilder.swift; sourceTree = "<group>"; };
@@ -262,6 +264,7 @@
 				E679AB27FA07A8A9803D43B9 /* SettingsMore.swift */,
 				2834344488E3815DCAE45411 /* SettingsShoes.swift */,
 				E57D301445C224A2E05376AE /* Milestones.swift */,
+				9F42D8B16A0C73E5548D1B07 /* Anxiety.swift */,
 				49230F791AC73202D3703F04 /* ShareWorkout.swift */,
 				D4ECE218588D930AA4103F57 /* CoachPlanMaker.swift */,
 				F096A3D843811BE50B088F42 /* FaceBuilder.swift */,
@@ -401,6 +404,7 @@
 				434D994BB340695584B66D72 /* CoachPlanMaker.swift in Sources */,
 				32EB4806CCABE73742480EF4 /* SettingsShoes.swift in Sources */,
 				6BE122A1A19756E70438FF37 /* Milestones.swift in Sources */,
+				3C7E19A4D25B8F6011E4A9C2 /* Anxiety.swift in Sources */,
 				397B171B83F6510BFD455208 /* ShareWorkout.swift in Sources */,
 				5B218CC9836BC650E4BCC592 /* SettingsMore.swift in Sources */,
 				7387AFDC4AD242521B0CB6E4 /* SettingsWatch.swift in Sources */,

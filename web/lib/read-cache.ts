@@ -16,6 +16,7 @@ const KEEP = [
   "/api/week",
   "/api/durability",
   "/api/readiness",
+  "/api/anxiety",
   "/api/health",
   "/api/body",
   "/api/library/",

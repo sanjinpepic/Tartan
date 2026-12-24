@@ -1406,6 +1406,34 @@ dialog.sheet.session-sheet { height: fit-content; }
 /* "Not sure" leads and gets two cells, so it reads on one line. */
 .answer-chips .chip.answer:first-child { grid-column: span 2; white-space: nowrap; }
 .chip.answer { min-width: 48px; justify-content: center; }
+/* The coach's question before and after a run: five equal answers, the ends in words. */
+.coach-ask { display: grid; gap: 8px; }
+.coach-ask > *, .anxiety > * { margin: 0; }
+.ask-head { display: flex; align-items: center; gap: 14px; margin-bottom: 6px; }
+.ask-head > div { min-width: 0; }
+.ask-scale { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; max-width: 420px; }
+.ask-scale .chip.answer { min-width: 0; text-align: center; font-weight: 620; font-variant-numeric: tabular-nums; }
+.ask-ends { display: flex; justify-content: space-between; max-width: 420px; font-size: 0.8125rem; color: var(--ink-2); }
+.coach-ask > .text-btn { justify-self: start; margin-left: -12px; }
+/* Week by week: before and after on one 1 to 5 line. Tartan for after (what running left), gray for
+   before: Pace Blue and Effort Orange mean something else. */
+.anxiety { display: grid; gap: 14px; }
+.anx-ends, .anx-weeks li { display: grid; grid-template-columns: 84px minmax(0, 1fr) 60px; gap: 14px; align-items: center; }
+.anx-ends { grid-template-columns: 84px auto auto 60px; margin-bottom: -10px; font-size: 0.75rem; color: var(--ink-3); }
+.anx-ends span:first-child { grid-column: 2; }
+.anx-ends span:last-child { text-align: right; }
+.anx-weeks { list-style: none; padding: 0; display: grid; }
+.anx-weeks li { min-height: 36px; font-size: 0.875rem; position: relative; }
+.anx-weeks li + li { border-top: 1px solid var(--hairline); }
+.anx-week { white-space: nowrap; }
+.anx-km { text-align: right; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.anx-track { position: relative; height: 14px; margin: 0 7px; background: linear-gradient(var(--surface-3), var(--surface-3)) center / 100% 2px no-repeat; }
+.anx-line { position: absolute; top: 5px; height: 4px; background: color-mix(in srgb, var(--primary) 34%, transparent); }
+.anx-dot { position: absolute; top: 1px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; }
+.anx-dot.before { background: var(--s-context); }
+.anx-dot.after { background: var(--primary); }
+.anxiety .viz-legend .key { border-radius: 50%; }
+.anx-care { padding: 12px 16px; border-radius: 18px; background: var(--secondary-container); color: var(--on-secondary-container); }
 .chip.answer[aria-checked="true"] { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
 .intake-q input { max-width: 420px; }
 .intake-more { width: 100%; }
