@@ -1014,6 +1014,10 @@
     <string name="settings_no_sunday_nudge">No Sunday nudge.</string>
     <string name="settings_after_a_run">After a run</string>
     <string name="settings_after_a_run_sub">A line or two from the coach when a new run comes in: how it went and what\'s next.</string>
+    <string name="settings_anxiety">Anxiety before and after runs</string>
+    <string name="settings_anxiety_sub">Your coach asks how anxious you feel, 1 to 5, and Progress shows what running does to it each week. Kept with your data. Your coach reads it, and so does an AI you\'ve connected.</string>
+    <string name="settings_anxiety_on">Your coach asks on Today, before a run and after it.</string>
+    <string name="settings_anxiety_off">Your coach won\'t ask about anxiety. Your answers are kept.</string>
     <string name="settings_a_note_after_each_run">A note after each run.</string>
     <string name="settings_no_note_after_runs">No note after runs.</string>
     <string name="settings_add_to_my_calendar">Add to my calendar</string>
@@ -2043,4 +2047,21 @@
     <string name="watchfind_send_now">Send it again</string>
     <string name="watchfind_connect_another">Connect a different watch</string>
     <string name="watchfind_brand_line">%1$s · %2$s</string>
+    <string name="anxiety_title">Anxiety and running</string>
+    <string name="anxiety_how">The average of your own answers, over runs where you gave both. It isn\'t a test or a diagnosis.</string>
+    <string name="anxiety_before_question">How anxious do you feel before your run?</string>
+    <string name="anxiety_after_question">How anxious did you feel after your run?</string>
+    <string name="anxiety_1">Calm</string>
+    <string name="anxiety_2">A little anxious</string>
+    <string name="anxiety_3">Anxious</string>
+    <string name="anxiety_4">Quite anxious</string>
+    <string name="anxiety_5">Very anxious</string>
+    <string name="anxiety_keep">Keep it</string>
+    <string name="anxiety_nothing_yet">Nothing yet. Answer your coach on Today before a run and after it, and the week shows here.</string>
+    <string name="anxiety_answer_both">Answer before and after the same run to see what it does.</string>
+    <string name="anxiety_week_both">%1$s before, %2$s after</string>
+    <string name="anxiety_week_before">%1$s before</string>
+    <string name="anxiety_week_none">no answers</string>
+    <string name="anxiety_key_before">Before runs</string>
+    <string name="anxiety_key_after">After runs</string>
 </resources>

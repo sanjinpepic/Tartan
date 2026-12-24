@@ -28,7 +28,7 @@ export const INSTRUCTIONS =
   "and drill into get_activity / get_activity_streams. The athlete's training plan (the same one the app's Coach tab " +
   "shows) is readable with get_training_plan and get_week and can be written with save_training_plan, " +
   "mark_plan_session, swap_plan_session (a run as a swim, a ride, on the treadmill, shorter or on another day, when the athlete picks it; get_habits has the choices and what suits them), set_training_availability and set_training_times (when they usually train); a workout nothing recorded is logged with log_workout (remove_logged_workout takes it back); see the training_plan prompt for how to plan. " +
-  "What the athlete tells you about this morning (heavy legs, poor sleep, something sore) is kept with check_in, and a word on a run with note_run. " +
+  "What the athlete tells you about this morning (heavy legs, poor sleep, something sore) is kept with check_in, and a word on a run with note_run; how anxious they felt before and after runs, and what running does to it by the week, is in get_anxiety (log_anxiety keeps an answer). " +
   "Routes the athlete drew in the app are in list_routes / get_route (GPX for the watch), and save_route keeps a line as a route. " +
   "Units: km, minutes, min/km, bpm. Dates are ISO 8601 UTC.";
 

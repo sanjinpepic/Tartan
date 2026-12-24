@@ -78,19 +78,21 @@ async function syncOnce(force: boolean): Promise<void> {
   // Done sessions aren't slots: once the workout is in, its nudge goes.
   const ends = v.prefs.remind.after !== false ? v.slots.filter((s) => at(s.end) + AFTER_MIN * 60_000 > now && at(s.end) < horizon) : [];
   const daily = dailies(v, now).map((d) => ({ ...d, id: notifId(d.idKey) }));
-  const sig = JSON.stringify([v.prefs.remind, v.prefs.calendar, soon.map((s) => s.key), ends.map((s) => s.key), v.slots.map(eventSig), daily.map((d) => [d.id, d.title, d.body])]);
+  const sig = JSON.stringify([v.prefs.remind, !!v.prefs.anxiety, v.prefs.calendar, soon.map((s) => s.key), ends.map((s) => s.key), v.slots.map(eventSig), daily.map((d) => [d.id, d.title, d.body])]);
   if (!force && read<string>(SIG) === sig) return;
-  await reminders(v.prefs.remind.on ? soon : [], v.prefs.remind.before_min, ends, daily);
+  await reminders(v.prefs.remind.on ? soon : [], v.prefs.remind.before_min, ends, daily, !!v.prefs.anxiety);
   await calendar(v);
   write(SIG, sig);
 }
 
 // ------------------------------------------------------------------ reminders
 
+const isRun = (kind: string) => !["rest", "strength", "cross", "swim", "ride"].includes(kind);
+
 /** The nudge comes this long after a session should have ended. */
 const AFTER_MIN = 30;
 
-async function reminders(list: Slot[], before: number, ends: Slot[] = [], daily: Array<Daily & { id: number }> = []): Promise<void> {
+async function reminders(list: Slot[], before: number, ends: Slot[] = [], daily: Array<Daily & { id: number }> = [], ask = false): Promise<void> {
   const { LocalNotifications } = await import("@capacitor/local-notifications");
   // Ours are the ones marked tartan; anything else pending is left alone.
   const pending = await LocalNotifications.getPending();
@@ -107,7 +109,8 @@ async function reminders(list: Slot[], before: number, ends: Slot[] = [], daily:
       ...list.map((s) => ({
       id: notifId(s.key),
       title: `${s.title} at ${s.start.slice(11)}`,
-      body: before >= 60 ? `${s.summary}` : `In ${before} minutes · ${s.summary}`,
+      // The coach's question before a run waits on Today; the lock screen only points there.
+      body: `${before >= 60 ? s.summary : `In ${before} minutes · ${s.summary}`}${ask && isRun(s.kind) ? " Check in with your coach before you go." : ""}`,
       schedule: { at: new Date(at(s.start) - before * 60_000), allowWhileIdle: true },
       // Inexact: a minute either way is fine, and it needs no "Alarms & reminders" permission.
       isExactNotification: false,
@@ -136,6 +139,8 @@ export interface ReminderTap {
   kind?: string;
   /** The note after a run: the run. */
   activity?: string;
+  /** It asks how you feel now: Today, not the run. */
+  ask?: boolean;
 }
 /** A tap on a reminder or a nudge: the app handles where to go (and to sync after a session). */
 export async function listenForReminderTaps(onTap: (t: ReminderTap) => void): Promise<void> {

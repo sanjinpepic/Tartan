@@ -59,9 +59,9 @@ void finishStravaReturn().finally(() => {
   afterRunSoon(5000);
 });
 // A reminder opens Today; the nudge after a session syncs now and opens its strength log, or Today;
-// the note after a run opens that run.
+// the note after a run opens that run, or Today when the coach asks how you feel now.
 void listenForReminderTaps((t) => {
-  if (t.key === "run" && t.activity) {
+  if (t.key === "run" && t.activity && !t.ask) {
     // Opened from the notification, the native screens may still be starting: try for a few seconds.
     // The note points to the run's moments on the map: the sheet opens at them.
     const id = t.activity;

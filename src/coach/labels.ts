@@ -27,6 +27,8 @@ export const TOOL_LABELS: Record<string, string> = {
   get_today: "Looking at your day",
   check_in: "Keeping your morning check",
   note_run: "Noting your run",
+  get_anxiety: "Looking at how runs leave you",
+  log_anxiety: "Noting how you feel",
   get_health: "Looking at your heart rate, sleep and oxygen",
   get_body_signals: "Looking at your sleep and recovery",
   note_body_signals: "Noting how you are",

@@ -50,9 +50,11 @@ export interface SchedulePrefs {
   avoid: Avoid[];
   /** "Cold" is below this, °C. */
   cold_below: number;
+  /** The coach asks how anxious you feel before and after a run (src/anxiety.ts); off until you turn it on. */
+  anxiety: boolean;
 }
 
-export const DEFAULT_PREFS: SchedulePrefs = { weekday: "18:00", weekend: "09:00", remind: { on: false, before_min: 30, after: true }, calendar: { on: false }, notify: { morning: true, morning_at: "07:30", review: true, run: true }, bad_weather: "run", avoid: [], cold_below: 0 };
+export const DEFAULT_PREFS: SchedulePrefs = { weekday: "18:00", weekend: "09:00", remind: { on: false, before_min: 30, after: true }, calendar: { on: false }, notify: { morning: true, morning_at: "07:30", review: true, run: true }, bad_weather: "run", avoid: [], cold_below: 0, anxiety: false };
 const FILE = "settings/schedule.json";
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -62,7 +64,7 @@ const coldBelow = (v: unknown): number | undefined => (typeof v === "number" && 
 
 export async function readPrefs(disk: Disk): Promise<SchedulePrefs> {
   const p = await readJson<Partial<SchedulePrefs>>(disk, FILE);
-  return { ...DEFAULT_PREFS, ...p, bad_weather: BAD_WEATHER.includes(p?.bad_weather as BadWeather) ? p!.bad_weather! : "run", avoid: avoidList(p?.avoid) ?? [], cold_below: coldBelow(p?.cold_below) ?? 0, remind: { ...DEFAULT_PREFS.remind, ...p?.remind }, calendar: { ...DEFAULT_PREFS.calendar, ...p?.calendar }, notify: { ...DEFAULT_PREFS.notify, ...p?.notify } };
+  return { ...DEFAULT_PREFS, ...p, bad_weather: BAD_WEATHER.includes(p?.bad_weather as BadWeather) ? p!.bad_weather! : "run", avoid: avoidList(p?.avoid) ?? [], cold_below: coldBelow(p?.cold_below) ?? 0, anxiety: p?.anxiety === true, remind: { ...DEFAULT_PREFS.remind, ...p?.remind }, calendar: { ...DEFAULT_PREFS.calendar, ...p?.calendar }, notify: { ...DEFAULT_PREFS.notify, ...p?.notify } };
 }
 
 export async function savePrefs(disk: Disk, next: Partial<SchedulePrefs>): Promise<SchedulePrefs> {
@@ -93,6 +95,7 @@ export async function savePrefs(disk: Disk, next: Partial<SchedulePrefs>): Promi
     bad_weather: BAD_WEATHER.includes(next.bad_weather as BadWeather) ? next.bad_weather! : cur.bad_weather,
     avoid: avoidList(next.avoid) ?? cur.avoid,
     cold_below: coldBelow(next.cold_below) ?? cur.cold_below,
+    anxiety: typeof next.anxiety === "boolean" ? next.anxiety : cur.anxiety,
   };
   await disk.write(FILE, JSON.stringify(p));
   return p;

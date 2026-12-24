@@ -49,7 +49,7 @@ async function once(): Promise<void> {
   const allowed = (await LocalNotifications.checkPermissions()).display === "granted";
   const online = navigator.onLine !== false;
   const res = await app.api.request(`/api/after-run${allowed && online ? "?coach=1" : ""}`);
-  const { notes } = (await res.json()) as { notes: Array<{ id: string; title: string; text: string; by: string }> };
+  const { notes } = (await res.json()) as { notes: Array<{ id: string; title: string; text: string; by: string; ask?: boolean }> };
   if (!notes?.length || !allowed) return;
   await LocalNotifications.createChannel({ id: "tartan-runs", name: "After a run", description: "A short note from the coach when a new run comes in.", importance: 3, visibility: 1 }).catch(() => {});
   await LocalNotifications.schedule({
@@ -59,7 +59,8 @@ async function once(): Promise<void> {
       body: n.text,
       largeBody: n.text,
       channelId: "tartan-runs",
-      extra: { tartan: true, key: "run", activity: n.id },
+      // The coach wants to know how it left you: the tap opens Today, where that's asked.
+      extra: { tartan: true, key: "run", activity: n.id, ...(n.ask ? { ask: true } : {}) },
     })),
   });
   log(`After a run: ${notes.length} note${notes.length > 1 ? "s" : ""} (${notes.map((n) => n.by).join(", ")}).`);

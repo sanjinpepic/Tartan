@@ -48,6 +48,8 @@ data class Times(
     /** What puts you off (ice, rain, wind, cold, heat, dark), and cold is below this, °C. */
     val avoid: List<String> = emptyList(),
     val coldBelow: Int = 0,
+    /** The coach asks how anxious you feel before and after a run (src/anxiety.ts). */
+    val anxiety: Boolean = false,
 )
 
 data class Note(val id: String, val text: String, val kind: String)
@@ -266,6 +268,7 @@ class SettingsModel(private val scope: CoroutineScope, private val api: Settings
                 p.text("bad_weather") ?: "run",
                 p.optJSONArray("avoid")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList(),
                 p.optInt("cold_below", 0),
+                p.optBoolean("anxiety"),
             )
         }
     }

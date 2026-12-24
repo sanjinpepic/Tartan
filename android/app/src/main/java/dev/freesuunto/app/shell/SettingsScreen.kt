@@ -421,6 +421,10 @@ private fun TrainingGroup(m: SettingsModel, actions: SettingsActions) {
                     m.saveTimes(JSONObject().put("notify", JSONObject().put("run", on)), if (on) str(R.string.settings_a_note_after_each_run) else str(R.string.settings_no_note_after_runs))
                 }
             }
+            // Asked on Today, not in a notification: it needs no permission.
+            SwitchRow(stringResource(R.string.settings_anxiety), stringResource(R.string.settings_anxiety_sub), t.anxiety) { on ->
+                m.saveTimes(JSONObject().put("anxiety", on), str(if (on) R.string.settings_anxiety_on else R.string.settings_anxiety_off))
+            }
             var calendars by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
             SwitchRow(stringResource(R.string.settings_add_to_my_calendar), stringResource(R.string.settings_every_session_ahead_as_an_event), t.calendar) { on ->
                 scope.launch {

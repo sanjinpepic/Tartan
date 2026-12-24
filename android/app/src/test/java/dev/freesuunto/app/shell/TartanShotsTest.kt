@@ -1080,6 +1080,7 @@ class TartanShotsTest {
             path.startsWith("/api/durability") -> fixture("durability.json")
             path.startsWith("/api/week") -> fixture("week.json")
             path == "/api/plan" -> fixture("plan.json")
+            path.startsWith("/api/anxiety") -> anxiousJson
             else -> null
         }
     }
@@ -1120,6 +1121,79 @@ class TartanShotsTest {
     @Test fun progressMore() = progressShot("progress-more", dark = false, scroll = 3400)
 
     @Test fun progressWeek() = progressShot("progress-week", dark = false, range = 7)
+
+    /** Anxiety before and after runs: twelve weeks on Progress, one without answers. */
+    private val anxiousJson = """{"on":true,"ask":null,"said":null,"weeks":[${(0 until 8).joinToString(",") { i -> val w = LocalDate.of(2026, 9, 7).plusWeeks(i.toLong()); if (i == 3) """{"week":"$w","current":false,"runs":1,"km":9,"rated":0,"before":null,"after":null,"change":null,"arriving":null,"arriving_n":0}""" else """{"week":"$w","current":${i == 7},"runs":3,"km":${20 + i * 3},"rated":3,"before":${4.4 - i * 0.2},"after":${2.8 - i * 0.15},"change":-1.4,"arriving":${4.4 - i * 0.2},"arriving_n":3}""" }}],"lines":["This week: 3.0 before, 1.8 after, over 3 runs. 1.2 lower after running.","You're starting runs this week at 3.0, about the same as the week before."],"amount":{"state":"lower","weeks_needed":0,"text":"The weeks you run more are calmer: 3.3 before runs in weeks of 32 km and up, 4.2 in shorter ones. They go together; it doesn't prove one causes the other."},"care":null}"""
+
+    @Test fun progressAnxiety() {
+        val m = progressModel()
+        m.ensure()
+        assertEquals(8, m.anxious[84]!!.weeks.size)
+        assertEquals(null, m.anxious[84]!!.weeks[3].before)
+        rule.mainClock.autoAdvance = false
+        rule.setContent { TartanTheme(wallpaper = false, dark = false) { ProgressScreen(m, progressActions) } }
+        rule.mainClock.advanceTimeBy(2500)
+        // Scrolling needs a running clock.
+        rule.mainClock.autoAdvance = true
+        rule.onNodeWithText("The weeks you run more are calmer", substring = true).performScrollTo()
+        rule.mainClock.advanceTimeBy(1500)
+        save("progress-anxiety")
+    }
+
+    /** Before a run the coach asks on Today; the tap is sent, and the line it leaves can be changed. */
+    @Test fun todayAnxiety() {
+        val sent = mutableListOf<Pair<String, String?>>()
+        val ask = """{"on":true,"ask":{"when":"before","question":"How anxious do you feel before your run?","detail":"Easy run. Best answered as you head out."},"said":null,"weeks":[],"lines":[],"amount":null,"care":null}"""
+        val said = """{"on":true,"ask":null,"said":{"when":"before","level":4,"text":"4 of 5 before this run, quite anxious. Take the first ten minutes easy. Turning back is fine."},"weeks":[],"lines":[],"amount":null,"care":null}"""
+        val api = object : SettingsApi by shellApi {
+            override suspend fun get(path: String): String? = when (path) { "/api/readiness" -> dayReadiness("null"); "/api/anxiety" -> ask; else -> shellApi.get(path) }
+            override suspend fun send(path: String, method: String, body: String?): Pair<Int, String> { sent.add(path to body); return 200 to said }
+        }
+        val more = TodayModel(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined), api, keys)
+        more.load(null, null, object : WorkoutApi {
+            override suspend fun get(path: String) = null
+            override suspend fun send(path: String, method: String, body: String?) = 200 to "{}"
+        })
+        rule.mainClock.autoAdvance = false
+        rule.setContent { TartanTheme(wallpaper = false, dark = true) { TodayScreen(today, refreshing = false, actions = none, date = day, more = more) } }
+        rule.mainClock.advanceTimeBy(2500)
+        rule.mainClock.autoAdvance = true
+        rule.onNodeWithText("Not now").performScrollTo()
+        rule.mainClock.autoAdvance = false
+        rule.mainClock.advanceTimeBy(500)
+        save("today-anxiety")
+        rule.onNodeWithContentDescription("4, Quite anxious").performClick()
+        rule.mainClock.advanceTimeBy(1000)
+        val (path, body) = sent.single()
+        assertEquals("/api/anxiety", path)
+        org.json.JSONObject(body!!).let { b -> assertEquals("before", b.getString("when")); assertEquals(4, b.getInt("level")); assert(!b.has("run")) }
+        rule.onNodeWithText("4 of 5 before this run", substring = true).assertExists()
+        save("today-anxiety-said")
+        // Changing it asks again, and Keep it leaves it.
+        rule.onAllNodesWithText("Change")[0].performClick()
+        rule.mainClock.advanceTimeBy(1000)
+        rule.onNodeWithText("Keep it").performClick()
+        rule.mainClock.advanceTimeBy(1000)
+        assertEquals(1, sent.size)
+    }
+
+    /** Its switch, off until turned on. */
+    @Test fun anxietySwitch() {
+        assert(!SettingsModel.parseTimes(fixture("schedule.json")).anxiety)
+        val m = settingsModel()
+        m.ensure()
+        rule.setContent { TartanTheme(wallpaper = false, dark = false) { SettingsScreen(m, "training", settingsActions) } }
+        rule.waitForIdle()
+        // To the end of its words, so the whole row is on the screen.
+        rule.onNodeWithText("Your coach asks how anxious you feel", substring = true).performScrollTo()
+        val row = rule.onNodeWithText("Anxiety before and after runs").fetchSemanticsNode().boundsInRoot
+        val toggles = rule.onAllNodes(androidx.compose.ui.test.isToggleable())
+        // The switch is centred on its row, beside the words under the title: the first one below the title's top.
+        val near = toggles.fetchSemanticsNodes().withIndex().filter { it.value.boundsInRoot.center.y >= row.top }.minBy { it.value.boundsInRoot.center.y }.index
+        toggles[near].performClick()
+        rule.waitForIdle()
+        assertEquals(true, org.json.JSONObject(sent.last { it.first == "/api/schedule" }.third!!).getBoolean("anxiety"))
+    }
 
     @Test fun readsProgress() {
         val m = progressModel()
