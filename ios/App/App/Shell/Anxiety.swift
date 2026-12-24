@@ -121,7 +121,7 @@ struct AnxietyAskCard: View {
     }
 }
 
-private func one(_ x: Double) -> String { String(format: "%.1f", x) }
+private func oneDecimal(_ x: Double) -> String { String(format: "%.1f", x) }
 
 /// A row per week, newest first: before and after runs on one line from calm to very anxious, and
 /// the km. Then whether the weeks you ran more were calmer.
@@ -186,8 +186,8 @@ struct AnxietyWeeks: View {
 
     private func spoken(_ b: Double?, _ a: Double?) -> String {
         guard let b else { return "no answers" }
-        guard let a else { return "\(one(b)) before" }
-        return "\(one(b)) before, \(one(a)) after"
+        guard let a else { return "\(oneDecimal(b)) before" }
+        return "\(oneDecimal(b)) before, \(oneDecimal(a)) after"
     }
 
     private func track(_ b: Double?, _ a: Double?) -> some View {
