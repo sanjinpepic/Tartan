@@ -1,5 +1,6 @@
 package dev.freesuunto.app.shell
 
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.res.stringResource
 import dev.freesuunto.app.R
 import android.net.Uri
@@ -355,9 +356,15 @@ class SourcesModel(private val scope: CoroutineScope, val api: SettingsApi, var 
     fun pcPair(urls: String, code: String) {
         busy = "pc"
         scope.launch {
-            api.call("pcPair", JSONObject().put("urls", urls).put("code", code)).fold({ r -> JSONObject(r).let { pc = it.optString("url") to it.text("name") }; said = str(R.string.settings_paired_bringing_this_phone_and_your); pcSync() }, { said = it.message })
-            if (busy == "pc") busy = null
+            api.call("pcPair", JSONObject().put("urls", urls).put("code", code)).fold({ r -> JSONObject(r).let { pc = it.optString("url") to it.text("name") }; said = str(R.string.settings_paired_bringing_this_phone_and_your); pcSync() }, { said = it.message; busy = null })
         }
+    }
+
+    /** The pairing sheet closed while it's still bringing things over: that goes on, and shows here. */
+    fun follow(p: PairModel) {
+        if (p.phase != "syncing") return
+        busy = "pc"
+        scope.launch { androidx.compose.runtime.snapshotFlow { p.phase }.first { it != "syncing" }; pcLine = p.line; busy = null }
     }
 
     fun pcScan() = scope.launch { api.call("scanPair").onSuccess { read = false; ensure() }.onFailure { said = it.message } }
@@ -380,6 +387,7 @@ class SourcesModel(private val scope: CoroutineScope, val api: SettingsApi, var 
 fun SourcesGroup(s: SourcesModel, essentials: Boolean = false) {
     LaunchedEffect(Unit) { s.ensure() }
     var i = 0
+    if (!essentials) HcCard(s, Modifier.reveal(i++))
     StravaCard(s, Modifier.reveal(i++))
     WatchCard(s, Modifier.reveal(i++))
     // The intro: the two that bring workouts in; the rest waits in Settings → Sources.
@@ -389,9 +397,8 @@ fun SourcesGroup(s: SourcesModel, essentials: Boolean = false) {
     if (inUse.icu || s.icu?.connected == true || PlanDest.get(androidx.compose.ui.platform.LocalContext.current) == "intervals") IcuCard(s, Modifier.reveal(i++))
     ImportCard(s, Modifier.reveal(i++))
     s.sendWatch?.takeIf { it.enabled || inUse.watch }?.let { SendWatchCard(s, it, Modifier.reveal(i++)) }
-    HcCard(s, Modifier.reveal(i++))
     // Where the plan goes for your watch (the Coach tab sends there).
-    PlanWatchCard(s.api, Modifier.reveal(i))
+    PlanWatchCard(s.api, Modifier.reveal(i), garmin = s.brand == "garmin")
 }
 
 /**
@@ -412,7 +419,7 @@ fun IcuCard(s: SourcesModel, modifier: Modifier) {
         if (i.connected) {
             ButtonFlow(gap = 4.dp) {
                 FilledTonalButton(onClick = { s.icuSyncNow() }, enabled = s.busy != "icu") { Icon(Glyphs["sync"], null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); ButtonText(stringResource(R.string.common_sync_now)) }
-                TextButton(onClick = { s.icuStop() }) { ButtonText(stringResource(R.string.settings_disconnect)) }
+                TwoTap(stringResource(R.string.settings_disconnect), stringResource(R.string.settings_tap_again_to_disconnect), danger = true) { s.icuStop() }
             }
             if (s.busy == "icu") LinearWavyProgressIndicator(Modifier.fillMaxWidth())
             i.line?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) }
@@ -557,7 +564,7 @@ private fun WatchCard(s: SourcesModel, modifier: Modifier) {
                 SwitchRow(stringResource(R.string.settings_download_files_again), stringResource(R.string.settings_even_if_i_have_them), force) { force = it }
                 FilledTonalButton(onClick = { s.watchBackup(w.cwd, force) }, enabled = !w.running) { Text(stringResource(R.string.settings_back_up_this_folder)) }
             }
-        } else Text(stringResource(R.string.settings_every_workout_file_straight_off_your), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+        } else Text(stringResource(if (w.brand == "suunto") R.string.settings_every_workout_file_straight_off_your else R.string.settings_a_suunto_or_a_garmin_tartan), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
     }
 }
 

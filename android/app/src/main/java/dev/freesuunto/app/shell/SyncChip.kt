@@ -1,5 +1,7 @@
 package dev.freesuunto.app.shell
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.res.stringResource
 import dev.freesuunto.app.R
 import androidx.compose.animation.AnimatedVisibility
@@ -88,6 +90,8 @@ fun SyncChip(lanes: List<Lane>, folded: Boolean, modifier: Modifier, onClick: ()
         modifier
             .graphicsLayer { scaleX = lean; scaleY = lean; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f) }
             .height(34.dp)
+            // Each source and how it's doing, for a screen reader; the times and dots alone say too little.
+            .semantics { if (lanes.isNotEmpty()) contentDescription = lanes.joinToString(". ") { str(R.string.sync_lane_said, it.name.ifEmpty { it.id }, it.status.ifEmpty { it.text }) } }
             .press(onClick = onClick, label = stringResource(R.string.sync_sync_details))
             .clip(CircleShape)
             .background(cs.primaryContainer)

@@ -133,7 +133,7 @@ fun SessionBody(m: SessionModel, actions: SessionActions, close: () -> Unit, mod
                     s.target?.let { t ->
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(kc.copy(alpha = 0.14f)).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(stringResource(R.string.common_target), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant, modifier = Modifier.width(64.dp))
-                            Text(tidyTarget(t), style = MaterialTheme.typography.titleMedium)
+                            Text(tidyTarget(t, s.kind), style = MaterialTheme.typography.titleMedium)
                         }
                     }
                     s.adjusted?.let { (shift, reason) ->
@@ -154,6 +154,10 @@ fun SessionBody(m: SessionModel, actions: SessionActions, close: () -> Unit, mod
                     }
                     s.notes?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
                     if (s.strength) Strength(m) { exercise = it }
+                    if ("${s.date}:${s.kind}" in actions.onWatch) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Glyphs["watch"], null, Modifier.size(16.dp), tint = cs.onSurfaceVariant)
+                        Text(stringResource(R.string.session_on_your_watch_as_a_guided), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
+                    }
                     s.did?.let { did ->
                         Row(
                             Modifier.fillMaxWidth().press(scale = 0.98f, onClick = { close(); actions.openWorkout(s.activityId!!) }).clip(RoundedCornerShape(20.dp)).background(LocalData.current.goodContainer).padding(horizontal = 16.dp, vertical = 14.dp),

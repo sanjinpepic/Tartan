@@ -95,9 +95,6 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Instant
-import java.time.LocalDateTime
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
 
@@ -197,14 +194,11 @@ private fun Outline() {
     }
 }
 
-private val LONG = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.getDefault())
-
 /** "Tuesday 28 October · 08:18 · Suunto Run 2" (the local start, as the web's sheet). */
 fun whenLine(w: Workout): String {
-    val t = runCatching { LocalDateTime.parse(w.startLocal?.take(19)) }.getOrNull()
-        ?: runCatching { LocalDateTime.ofInstant(Instant.parse(w.start), ZoneId.systemDefault()) }.getOrNull()
+    val t = startedAt(w.startLocal, w.start)
     // A no-break space before each dot, so a wrapped line never starts with one.
-    return listOfNotNull(t?.format(LONG), t?.let { "%02d:%02d".format(it.hour, it.minute) }, w.device).joinToString("\u00A0· ")
+    return listOfNotNull(t?.format(dayPattern("EEEE d MMMM", t.toLocalDate())), t?.let { "%02d:%02d".format(it.hour, it.minute) }, w.device).joinToString("\u00A0· ")
 }
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -218,7 +212,7 @@ private fun Content(m: WorkoutModel, w: Workout, close: () -> Unit, go: (String)
                 Icon(Glyphs.sport(w.sport), null, Modifier.size(26.dp), tint = cs.onPrimaryContainer)
             }
             Column(Modifier.weight(1f)) {
-                Text(w.name ?: w.sport, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+                Text(w.name ?: sportTitle(w.sport), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
                 Text(whenLine(w), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
             }
             val colour = shareColour()
@@ -242,7 +236,7 @@ private fun Content(m: WorkoutModel, w: Workout, close: () -> Unit, go: (String)
     val bring = remember { BringIntoViewRequester() }
     if (w.route.size >= 2 || w.moments.isNotEmpty()) Column(Modifier.reveal(i++).bringIntoViewRequester(bring), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val marks = momentMarks(w)
-        if (w.route.size >= 2) RouteCard(w.route, stringResource(R.string.workout_route_of, w.name ?: w.sport), marks = marks, chosen = m.moment, onPick = m::pick)
+        if (w.route.size >= 2) RouteCard(w.route, stringResource(R.string.workout_route_of, w.name ?: sportTitle(w.sport)), marks = marks, chosen = m.moment, onPick = m::pick)
         MomentRows(w.moments, marks, m.moment, m::pick)
     }
     // Opened from the note after the run (or "Just in"): the map and its moments in view.
@@ -289,9 +283,8 @@ private fun Chip(icon: String, text: String, tint: Color? = null, fill: Color? =
 
 @Composable
 private fun SourceChip(s: String) {
-    val icon = when (s) { "strava" -> "strava"; "watch" -> "watch"; "phone" -> "phone"; else -> "folder" }
     // Where it came from is a fact, not a status: a neutral chip.
-    Chip(icon, Words.SOURCE[s] ?: s)
+    Chip(Words.sourceGlyph(s), Words.SOURCE[s] ?: s)
 }
 
 /** The headline numbers, two to a row: each a tonal tile, the number large and its unit small. */
@@ -340,10 +333,10 @@ private fun Stats(w: Workout, modifier: Modifier) {
 }
 
 @Composable
-private fun Card(title: String, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
+private fun Card(title: String?, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Column(modifier.fillMaxWidth().clip(CARD).background(cs.surfaceContainer).padding(20.dp).animateContentSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        if (title != null) Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
             action?.invoke()
         }
@@ -369,14 +362,18 @@ private fun FinishRow(icon: String, title: String, content: @Composable () -> Un
 /** A run, finished (web/views/finish.ts): against the plan, records, against last time, next time. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun FinishCard(f: Finish, m: WorkoutModel, modifier: Modifier, title: String = stringResource(R.string.common_against_the_plan), bare: Boolean = false) {
+fun FinishCard(f: Finish, m: WorkoutModel, modifier: Modifier, bare: Boolean = false) {
     val cs = MaterialTheme.colorScheme
     val data = LocalData.current
+    // Only a run that was on the plan is against it; the other rows name themselves.
+    val title = if (f.plan != null) stringResource(R.string.common_against_the_plan) else null
     // Inside another card (Today's "Just in"): the rows alone, under a small title.
-    val frame: @Composable (@Composable () -> Unit) -> Unit = if (bare) { c -> Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) { Text(title, style = MaterialTheme.typography.titleMedium); c() } } else { c -> Card(title, modifier) { c() } }
+    val frame: @Composable (@Composable () -> Unit) -> Unit = if (bare) { c -> Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) { title?.let { Text(it, style = MaterialTheme.typography.titleMedium) }; c() } } else { c -> Card(title, modifier) { c() } }
     frame {
         f.plan?.let { p ->
-            val line = if (p.total != null && p.total > 1) stringResource(R.string.workout_of_reps_on_target, p.onTarget.toString(), p.total) else p.summary?.trimEnd('.') ?: stringResource(R.string.common_done)
+            // The reps, then what else the plan's summary says (it may open with the same reps).
+            val line = if (p.total != null && p.total > 1) listOfNotNull(stringResource(R.string.workout_of_reps_on_target, p.onTarget.toString(), p.total), p.summary?.replace(Regex("^\\d+ of \\d+ reps on target;?\\s*"), "")?.trimEnd('.')?.ifEmpty { null }).joinToString(" · ")
+            else p.summary?.trimEnd('.') ?: stringResource(R.string.common_done)
             FinishRow("check", p.title) { Text(line, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant) }
         }
         if (f.records.isNotEmpty()) FinishRow("spark", if (f.records.any { it.rank == 1 }) stringResource(R.string.workout_records) else stringResource(R.string.workout_among_your_best)) {
@@ -644,7 +641,7 @@ private fun Zones(w: Workout, modifier: Modifier) {
                 Box(Modifier.size(12.dp).clip(RoundedCornerShape(3.dp)).background(colours[i.coerceAtMost(4)]))
                 Text("Z${z.zone} ${z.name}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 10.dp).weight(1f))
                 Text(stringResource(R.string.common_bpm_range, z.lo, z.hi), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(end = 12.dp))
-                Text(duration(z.seconds / 60).takeUnless { z.seconds in 1.0..29.0 } ?: stringResource(R.string.workout_1_min), style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.End, modifier = Modifier.width(64.dp))
+                Text(zoneTime(z.seconds), style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.End, modifier = Modifier.width(64.dp))
             }
         }
         Note(
@@ -772,7 +769,7 @@ private fun SourcesCard(w: Workout) {
             val s = copies.firstOrNull()?.source ?: ""
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SourceChip(s)
-                Text(if (s == "watch") str(R.string.workout_read_straight_from_the_watch) else str(R.string.workout_only_on_so_far, Words.SOURCE_LONG[s] ?: s), style = MaterialTheme.typography.bodyMedium)
+                Text(when (s) { "watch" -> str(R.string.workout_read_straight_from_the_watch); "phone" -> str(R.string.workout_recorded_on_this_phone); "logged" -> str(R.string.workout_told_no_recording); else -> str(R.string.workout_only_on_so_far, Words.SOURCE_LONG[s] ?: s) }, style = MaterialTheme.typography.bodyMedium)
             }
         }
     }

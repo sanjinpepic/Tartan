@@ -47,8 +47,6 @@ import androidx.compose.ui.unit.sp
 import dev.freesuunto.app.R
 import org.json.JSONArray
 import org.json.JSONObject
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
@@ -168,8 +166,6 @@ fun parseSeason(json: String): Season {
     )
 }
 
-private val DAY_MONTH = DateTimeFormatter.ofPattern("d MMM", Locale.getDefault())
-private fun dayMonth(iso: String) = runCatching { LocalDate.parse(iso.take(10)).format(DAY_MONTH) }.getOrDefault(iso)
 private fun n1(x: Double) = String.format(Locale.getDefault(), "%.1f", x)
 private fun hours(min: Double) = if (min >= 600) String.format(Locale.getDefault(), "%.0f", min / 60) else String.format(Locale.getDefault(), "%.1f", min / 60)
 
@@ -212,7 +208,7 @@ fun SeasonBody(m: ProgressModel, open: (String) -> Unit, close: () -> Unit, modi
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.season_your_season), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
-                s?.let { Text(if (it.range == "plan") it.label else stringResource(R.string.season_since, dayMonth(it.from)), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant) }
+                s?.let { Text(if (it.range == "plan") it.label else stringResource(R.string.season_since, dateShort(it.from)), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant) }
             }
             if (s != null && !s.empty) FilledTonalIconButton(onClick = { runCatching { ShareCard.share(context, ShareCard.season(context, s, colour), "tartan-season-${s.label}") } }) { Icon(Glyphs["share"], stringResource(R.string.season_share)) }
             FilledTonalIconButton(onClick = close) { Icon(Glyphs["close"], stringResource(R.string.common_close)) }
@@ -222,6 +218,7 @@ fun SeasonBody(m: ProgressModel, open: (String) -> Unit, close: () -> Unit, modi
             Segmented(listOf(stringResource(R.string.season_this_year), stringResource(R.string.season_this_plan)), opts.indexOf(range), { range = opts[it] })
         }
         when {
+            s == null && "season $range" in m.failed -> CouldntRead(stringResource(R.string.page_couldnt_load)) { m.loadSeason(range) }
             s == null -> Box(Modifier.fillMaxWidth().height(240.dp), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(64.dp)) }
             s.empty -> EmptySeason(s)
             else -> SeasonCards(s, open)
@@ -259,13 +256,13 @@ private fun SeasonCards(s: Season, open: (String) -> Unit) {
     }
     // The biggest week and the longest run, side by side.
     Row(Modifier.reveal(i++).fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        s.biggestWeek?.let { (wk, km) -> Tile(stringResource(R.string.season_biggest_week), n1(km), stringResource(R.string.season_week_of, dayMonth(wk)), Modifier.weight(1f), null) }
-        s.longest?.let { l -> Tile(stringResource(R.string.season_longest_run), n1(l.km), dayMonth(l.date), Modifier.weight(1f)) { open(l.id) } }
+        s.biggestWeek?.let { (wk, km) -> Tile(stringResource(R.string.season_biggest_week), n1(km), stringResource(R.string.season_week_of, dateShort(wk)), Modifier.weight(1f), null) }
+        s.longest?.let { l -> Tile(stringResource(R.string.season_longest_run), n1(l.km), dateShort(l.date), Modifier.weight(1f)) { open(l.id) } }
     }
     if (s.bests.isNotEmpty() || s.races.isNotEmpty()) Column(Modifier.reveal(i++).fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(cs.surfaceContainer).padding(vertical = 8.dp)) {
-        s.races.forEach { r -> Line("flag", r.name, clock(r.timeS), stringResource(R.string.season_race_line, n1(r.km), dayMonth(r.date)), true) { open(r.id) } }
+        s.races.forEach { r -> Line("flag", r.name, clock(r.timeS), stringResource(R.string.season_race_line, n1(r.km), dateShort(r.date)), true) { open(r.id) } }
         val pbs = s.bests.any { it.pb }
-        s.bests.filter { it.pb || !pbs }.forEach { b -> Line("spark", b.label, clock(b.timeS), if (b.pb) stringResource(R.string.season_new_best_on, dayMonth(b.date)) else stringResource(R.string.season_season_best_on, dayMonth(b.date)), b.pb) { open(b.activity) } }
+        s.bests.filter { it.pb || !pbs }.forEach { b -> Line("spark", b.label, clock(b.timeS), if (b.pb) stringResource(R.string.season_new_best_on, dateShort(b.date)) else stringResource(R.string.season_season_best_on, dateShort(b.date)), b.pb) { open(b.activity) } }
     }
     // The weeks in a row: filled where the target was met. Never a streak; a miss is just a week.
     Column(Modifier.reveal(i++).fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(cs.surfaceContainer).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

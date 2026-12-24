@@ -434,7 +434,7 @@
     <string name="intro_connect_any_of_these_health_connect">Connect any of these. Health Connect takes what your watch\'s app already shares, with no account; Strava brings your whole history; the watch gives the files it recorded. A run that\'s in more than one shows up once.</string>
     <string name="intro_files_from_other_apps_and_more">Files from other apps and more are in Settings → Sources, any time.</string>
     <string name="intro_add_your_coach">Add your coach</string>
-    <string name="intro_the_coach_reads_your_workouts_builds">The coach reads your workouts, builds your plan, changes it when you ask and answers your questions. It runs on the phone itself (Model Hub), free and offline, or on your own AI key from Google or Anthropic for the biggest jobs.</string>
+    <string name="intro_the_coach_reads_your_workouts_builds">Tartan makes your plan by its own rules, with no key at all. Want a coach to talk to as well? It reads your workouts, changes the plan when you ask and answers your questions. It runs on the phone itself (Model Hub), free and offline, or on your own AI key from Google or Anthropic.</string>
     <string name="common_continue">Continue</string>
     <string name="intro_skip_for_now">Skip for now</string>
     <string name="common_start">Start</string>
@@ -528,7 +528,7 @@
     <string name="live_a_watch_backup_or_the_coach">A watch backup or the coach\'s answer while it\'s under way.</string>
     <string name="live_coach_s_answers">Coach\'s answers</string>
     <string name="live_when_the_coach_has_answered_and">When the coach has answered and you weren\'t in the app.</string>
-    <string name="live_getting_a_gps_fix">Getting a GPS fix</string>
+    <string name="live_getting_a_gps_fix">Finding GPS…</string>
     <string name="common_your_run">Your run</string>
     <string name="common_paused">Paused</string>
     <string name="common_resume">Resume</string>
@@ -540,7 +540,7 @@
     <string name="page_back_to">Back to %1$s</string>
     <string name="pair_tartan_can_t_use_the_camera">Tartan can\'t use the camera: allow it in Android\'s settings for the app, or type the code instead.</string>
     <string name="pair_your_pc">your PC</string>
-    <string name="pair_stopped_sync_now_in_settings_sources">Stopped: %1$s. Sync now in Settings → Sources carries on.</string>
+    <string name="pair_stopped_sync_now_in_settings_sources">Stopped: %1$s. Sync now in Settings → More carries on.</string>
     <string name="pair_not_your_pc">Not your PC</string>
     <string name="pair_pair_with_a_different_pc">Pair with a different PC?</string>
     <string name="pair_pair_with_this_pc">Pair with this PC?</string>
@@ -1304,7 +1304,7 @@
     <string name="shell_it_didn_t_go_through">It didn\'t go through (%1$s).</string>
     <string name="shell_it_didn_t_go_through_2">it didn\'t go through (%1$s)</string>
     <string name="shell_should_i_change_anything_this_week">Should I change anything this week?</string>
-    <string name="shell_am_i_on_track">Am I on track: %1$s?</string>
+    <string name="shell_am_i_on_track">Am I on track for %1$s?</string>
     <string name="shell_what_race_could_i_aim_for">What race could I aim for?</string>
     <string name="shell_location_isn_t_allowed_for_tartan">Location isn\'t allowed for Tartan.</string>
     <string name="shell_location_is_off_on_the_phone">Location is off on the phone.</string>
@@ -1651,7 +1651,7 @@
     <string name="progress_best">best</string>
     <string name="progress_per_week">Per week</string>
     <string name="progress_active_weeks">Active weeks</string>
-    <string name="progress_in_a_row">In a row</string>
+    <string name="progress_in_a_row">Weeks in a row</string>
     <string name="progress_on_the_week_before">%1$s on the week before</string>
     <string name="progress_rest">rest</string>
     <string name="record_clock_left">%1$s left</string>
@@ -1770,7 +1770,7 @@
     <string name="today_resting">resting</string>
     <string name="today_even_pace">"Even pace: %1$s. "</string>
     <string name="today_km_in">%1$s km in %2$s</string>
-    <string name="today_hr_easy_below">Heart rate: %1$s%% easy (below %2$s bpm), %3$s%% above</string>
+    <string name="today_hr_easy_below">Heart rate: %1$s%% easy (up to %2$s bpm), %3$s%% above</string>
     <string name="today_hr_easy_zones">Heart rate: %1$s%% easy (zones 1–2), %2$s%% above</string>
     <string name="today_long_run_of">Long run: %1$s of %2$s km in the last 2 weeks</string>
     <string name="today_km_a_day">about %1$s km a day</string>
@@ -1794,7 +1794,6 @@
     <string name="face_deleted">Deleted %1$s from Tartan. If it\'s on your watch, Watch → Check the watch takes it off.</string>
     <string name="pair_paired_with">Paired with %1$s</string>
     <string name="progress_zone_key">Z%1$s %2$s · %3$s</string>
-    <string name="progress_under_1_min">&lt;1 min</string>
     <string name="progress_clock_faster">%1$s faster</string>
     <string name="progress_clock_slower">%1$s slower</string>
     <string name="face_colour_tartan">Tartan</string>
@@ -2064,4 +2063,33 @@
     <string name="anxiety_week_none">no answers</string>
     <string name="anxiety_key_before">Before runs</string>
     <string name="anxiety_key_after">After runs</string>
+    <string name="page_couldnt_load">Couldn\'t load this</string>
+    <string name="page_today_couldnt_be_read">Today couldn\'t be read</string>
+    <string name="page_app_may_be_starting">The app may still be starting. Pull down, or try again.</string>
+    <string name="page_plan_couldnt_be_read">Your plan couldn\'t be read</string>
+    <string name="workout_recorded_on_this_phone">Recorded on this phone.</string>
+    <string name="workout_told_no_recording">Told to the coach, with no recording.</string>
+    <string name="today_readiness_said">Readiness: %1$s</string>
+    <string name="today_day_km">%1$s: %2$s km</string>
+    <string name="today_tone_good">Good</string>
+    <string name="today_tone_watch">Heads-up</string>
+    <string name="today_tone_note">Note</string>
+    <string name="today_couldnt_get_it">Couldn\'t get it: %1$s</string>
+    <string name="sync_lane_said">%1$s: %2$s</string>
+    <string name="routes_couldnt_read_that_file">Couldn\'t read that file.</string>
+    <string name="routes_isnt_here_any_more">This route isn\'t here any more</string>
+    <string name="routes_heights_from_to">Heights from %1$s to %2$s metres</string>
+    <string name="coach_on_your_watch">On your watch</string>
+    <string name="session_on_your_watch_as_a_guided">On your watch as a guided workout</string>
+    <string name="settings_the_sample_data_is_on_storage">The sample data is on storage of its own; leaving deletes it.</string>
+    <string name="settings_leave_the_sample_data">Leave the sample data</string>
+    <string name="settings_try_it_with_sample_data">Try it with sample data</string>
+    <string name="settings_a_suunto_or_a_garmin_tartan">A Suunto or a Garmin: Tartan finds it, works out which it is, and takes the right way for it.</string>
+    <string name="coach_tartan_s_watch_app_by_itself">Tartan\'s watch app, by itself.</string>
+    <string name="settings_changes_go_to_your_garmin_by">Changes go to your Garmin by themselves.</string>
+    <string name="settings_a_run_counts_to_the_pair">A run counts to the pair Strava has on it, else by type: racing shoes on fast days, trail shoes on trails, daily shoes for the rest. Change one on its sheet.</string>
+    <string name="lift_set_field">Set %1$s %2$s</string>
+    <string name="lift_15_seconds_less">15 seconds less</string>
+    <string name="lift_15_seconds_more">15 seconds more</string>
+    <string name="record_upload_failed">Upload failed</string>
 </resources>

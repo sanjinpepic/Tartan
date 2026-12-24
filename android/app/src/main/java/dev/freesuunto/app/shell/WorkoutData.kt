@@ -162,6 +162,7 @@ object Words {
     )
     val SOURCE get() = mapOf("watch" to str(R.string.common_watch), "strava" to "Strava", "health" to str(R.string.workout_health), "intervals" to "intervals.icu", "phone" to str(R.string.workout_phone), "suunto-cloud" to str(R.string.workout_cloud), "logged" to str(R.string.workout_told))
     val SOURCE_LONG get() = mapOf("watch" to str(R.string.common_watch), "strava" to "Strava", "health" to str(R.string.workout_health_app), "intervals" to "intervals.icu", "phone" to str(R.string.common_recorded_on_this_phone), "suunto-cloud" to str(R.string.workout_suunto_cloud_export), "logged" to str(R.string.workout_told_to_the_coach))
+    fun sourceGlyph(s: String) = when (s) { "strava", "watch", "phone" -> s; "health" -> "heart"; "intervals" -> "trends"; "logged" -> "coach"; else -> "folder" }
     val ORDER = listOf("watch", "strava", "health", "intervals", "phone", "suunto-cloud", "logged")
 
     /** "Mostly calves, quads and glutes; some shins." */

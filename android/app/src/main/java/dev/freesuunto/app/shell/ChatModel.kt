@@ -216,7 +216,7 @@ class ChatModel(private val scope: CoroutineScope, private val api: ChatApi) {
                     "error" -> reply.error = m.optString("message")
                 }
             }
-            if (status !in 200..299 && reply.error == null) reply.error = str(R.string.chat_the_coach_couldn_t_answer, status)
+            if (status !in 200..299 && reply.error == null) reply.error = if (status == 599) str(R.string.coach_no_answer_from_the_coach_try) else str(R.string.chat_the_coach_couldn_t_answer, status)
             reply.steps.forEach { it.done = true }
             reply.streaming = false
             busy = false

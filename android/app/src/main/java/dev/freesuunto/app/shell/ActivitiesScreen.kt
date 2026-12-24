@@ -59,8 +59,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 private val FILTERS get() = listOf("all" to str(R.string.activities_all), "run" to str(R.string.activities_runs), "ride" to str(R.string.activities_rides), "other" to str(R.string.common_other))
 
@@ -74,10 +72,11 @@ interface ActivitiesActions {
  * Activities, native (the web's renderActivities): every workout once, by week with its totals,
  * searchable, filtered by sport; Workouts and Routes as a switch at the top (Routes, with its map,
  * is still the web's). A row opens the workout's sheet. Weeks fade and move as the filter changes.
+ * `failed`: the list couldn't be read, and how to try again.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun ActivitiesScreen(all: List<Act>?, actions: ActivitiesActions, navSpace: Boolean = true) {
+fun ActivitiesScreen(all: List<Act>?, actions: ActivitiesActions, navSpace: Boolean = true, failed: (() -> Unit)? = null) {
     val cs = MaterialTheme.colorScheme
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -104,6 +103,7 @@ fun ActivitiesScreen(all: List<Act>?, actions: ActivitiesActions, navSpace: Bool
                 }
             }
             when {
+                all == null && failed != null -> item(key = "failed") { CouldntRead(stringResource(R.string.page_couldnt_load), again = failed) }
                 all == null -> item { Box(Modifier.fillMaxWidth().heightIn(min = 240.dp), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(64.dp)) } }
                 groups.isEmpty() -> item(key = "empty") { Empty(all.isEmpty(), actions, Modifier.animateItem()) }
                 else -> {
@@ -141,8 +141,6 @@ private fun Search(query: String, onChange: (String) -> Unit) {
     }
 }
 
-private val WEEK_OF = DateTimeFormatter.ofPattern("d MMM", Locale.getDefault())
-
 /** A week: its head (when, how far, how long), then its workouts as tiles (24dp at the ends, 6dp between). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -150,7 +148,7 @@ private fun Week(w: ActWeek, actions: ActivitiesActions, modifier: Modifier) {
     val cs = MaterialTheme.colorScheme
     Column(modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
-            Text(if (w.monday == java.time.LocalDate.MIN) stringResource(R.string.activities_undated) else stringResource(R.string.activities_week_of, w.monday.format(WEEK_OF)), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text(if (w.monday == java.time.LocalDate.MIN) stringResource(R.string.activities_undated) else stringResource(R.string.activities_week_of, dateShort(w.monday.toString())), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             Text(stringResource(R.string.activities_km_2, km(w.km, 1), duration(w.minutes)), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
         }
         w.acts.forEachIndexed { i, a ->
@@ -199,7 +197,7 @@ private fun Sources(sources: List<String>) {
     val data = LocalData.current
     Row(Modifier.clip(CircleShape).background(if (sources.size > 1) data.goodContainer else cs.surfaceContainerHigh).padding(horizontal = 5.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
         sources.distinct().forEach { s ->
-            Icon(Glyphs[when (s) { "strava" -> "strava"; "watch" -> "watch"; "phone" -> "phone"; else -> "folder" }], s, Modifier.size(12.dp), tint = if (s == "strava") data.good else cs.onSurfaceVariant)
+            Icon(Glyphs[Words.sourceGlyph(s)], Words.SOURCE_LONG[s] ?: s, Modifier.size(12.dp), tint = if (s == "strava") data.good else cs.onSurfaceVariant)
         }
     }
 }
@@ -210,6 +208,6 @@ private fun Empty(none: Boolean, actions: ActivitiesActions, modifier: Modifier)
     Column(modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(cs.surfaceContainer).padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(if (none) stringResource(R.string.activities_no_workouts_yet) else stringResource(R.string.activities_nothing_matches), style = MaterialTheme.typography.titleLarge)
         Text(if (none) stringResource(R.string.activities_connect_strava_for_your_full_history) else stringResource(R.string.activities_try_another_search_or_sport), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
-        if (none) FilledTonalButton(onClick = { actions.go("settings") }) { Text(stringResource(R.string.activities_connect_strava_or_the_watch)) }
+        if (none) FilledTonalButton(onClick = { actions.go("settings/sources") }) { Text(stringResource(R.string.activities_connect_strava_or_the_watch)) }
     }
 }

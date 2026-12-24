@@ -50,7 +50,7 @@ data class RaceGoal(
 data class Readiness(val state: String, val title: String, val advice: String, val why: String, val fitness: Double, val fatigue: Double, val form: Double)
 
 data class Last(
-    val id: String, val name: String, val sport: String, val start: String, val km: Double?, val minutes: Double?, val pace: String?, val hr: Int?, val label: String,
+    val id: String, val name: String, val sport: String, val start: String, val startLocal: String?, val km: Double?, val minutes: Double?, val pace: String?, val hr: Int?, val label: String,
     val effort: Double = 0.0, val rank: String? = null, val estimated: Boolean = false, val feeling: Int? = null,
     /** Seconds in each heart-rate zone, Z1 to Z5, and the top of Z2 (easy). */
     val zones: List<Double> = emptyList(), val easyCap: Int? = null,
@@ -121,7 +121,7 @@ fun parseToday(todayJson: String, planJson: String?, today: LocalDate = LocalDat
         val fresh = Regex("run", RegexOption.IGNORE_CASE).containsMatchIn(a.optString("sport")) && started != null &&
             java.time.Duration.between(started, now).toHours() < 36 && ((a.num("distance_km") ?: 0.0) >= 0.5 || (a.num("moving_min") ?: 0.0) >= 5)
         Last(
-            a.optString("id"), a.str("name") ?: a.optString("sport"), a.optString("sport"), a.str("start_local") ?: a.optString("start"),
+            a.optString("id"), a.str("name") ?: sportTitle(a.str("sport")), a.optString("sport"), a.optString("start"), a.str("start_local"),
             a.num("distance_km"), a.num("moving_min"), a.str("avg_pace_min_km"), a.num("avg_hr")?.toInt(), l.optString("label"),
             l.optDouble("effort", 0.0), l.str("rank"), l.optBoolean("estimated"), a.num("feeling")?.toInt(),
             zones.map { it.optDouble("seconds", 0.0) }, zones.getOrNull(1)?.optJSONArray("bpm")?.optInt(1), fresh,

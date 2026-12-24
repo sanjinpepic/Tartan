@@ -1,5 +1,8 @@
 package dev.freesuunto.app.shell
 
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import dev.freesuunto.app.R
@@ -86,6 +89,8 @@ interface CoachActions {
     fun planMade(said: String) {}
     /** The coming 7 days on the watch: how many of how many (null: can't tell); with `send`, send them and say how it went. */
     suspend fun watchWeek(send: Boolean): JSONObject? = null
+    /** The sessions on the watch now ("date:kind"), as last read by watchWeek. */
+    val onWatch: Set<String> get() = emptySet()
     /** The coming week on other watches (rpc planOut): "state", "intervals", "intervalsOff", "hc", "hcOff" or "files"; {error} when it failed. */
     suspend fun planOut(op: String): JSONObject? = null
 }
@@ -121,7 +126,7 @@ private val CARD = RoundedCornerShape(28.dp)
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun CoachScreen(coach: Coach?, actions: CoachActions, weeklySeen: String? = null, navSpace: Boolean = true, maker: PlanMaker? = null, setup: CoachSetupModel? = null) {
+fun CoachScreen(coach: Coach?, actions: CoachActions, weeklySeen: String? = null, navSpace: Boolean = true, maker: PlanMaker? = null, setup: CoachSetupModel? = null, failed: (() -> Unit)? = null) {
     val cs = MaterialTheme.colorScheme
     val pageScroll = rememberScrollState()
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -140,6 +145,9 @@ fun CoachScreen(coach: Coach?, actions: CoachActions, weeklySeen: String? = null
         }
     }
 
+    // What the coach said with a new plan stays above it until you leave the tab.
+    DisposableEffect(maker) { onDispose { if (maker?.outcome == "saved" || maker?.outcome == "proposed") maker.reset() } }
+
     Box(Modifier.fillMaxSize().background(cs.surface)) {
         Column(
             Modifier
@@ -153,12 +161,14 @@ fun CoachScreen(coach: Coach?, actions: CoachActions, weeklySeen: String? = null
             val p = coach?.plan
             PageHeader(stringResource(R.string.common_coach), subtitle = if (p != null) pluralStringResource(R.plurals.coach_plan_updated_weeks, coach.weeks.size, coach.weeks.size, ago(p.updated)) else stringResource(R.string.coach_your_plan_and_your_coach))
             if (coach == null) {
-                Box(Modifier.fillMaxWidth().height(240.dp), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(64.dp)) }
+                if (failed != null) CouldntRead(stringResource(R.string.page_plan_couldnt_be_read), again = failed)
+                else Box(Modifier.fillMaxWidth().height(240.dp), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(64.dp)) }
                 return@Column
             }
             // No plan yet, or the last one has ended (and nothing new is waiting): making one.
             if (p == null || (coach.ended && coach.proposal == null)) { NoPlan(coach, maker, setup, actions); return@Column }
             var i = 0
+            if (maker != null && maker.shown && maker.text.isNotEmpty()) Live(maker, actions, Modifier.reveal(i++))
             val current = coach.weeks.firstOrNull { it.time == "current" }
             val later = coach.weeks.filter { it.time == "future" }
             val say: (String) -> Unit = { said -> scope.launch { snack.showSnackbar(said) } }
@@ -345,34 +355,64 @@ private fun WeeklyCard(w: Weekly, modifier: Modifier, close: () -> Unit, talk: (
     }
 }
 
-/** The coach's words, simply: paragraphs, "- " points and **bold**. */
+/** The coach's words (web/lib/md.ts): paragraphs, headings, "- " and "1." lists, **bold**, *italic* and `code`. */
 @Composable
 fun Markdown(text: String, color: Color = MaterialTheme.colorScheme.onSurface) {
+    val blocks = remember(text) { mdBlocks(text) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        text.trim().split(Regex("\n\\s*\n")).forEach { para ->
-            val lines = para.lines()
-            if (lines.all { it.trimStart().startsWith("- ") || it.trimStart().startsWith("* ") }) {
-                lines.forEach { l ->
-                    Row { Text("•", color = color, modifier = Modifier.width(16.dp)); Text(bold(l.trimStart().drop(2)), color = color, style = MaterialTheme.typography.bodyLarge) }
+        blocks.forEach { (mark, words) ->
+            when (mark) {
+                null -> Text(inline(words), color = color, style = MaterialTheme.typography.bodyLarge)
+                "#" -> Text(inline(words), color = color, style = MaterialTheme.typography.titleMedium)
+                else -> Row {
+                    Text(mark, color = color, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.widthIn(min = if (mark == "•") 16.dp else 24.dp))
+                    Text(inline(words), color = color, style = MaterialTheme.typography.bodyLarge)
                 }
-            } else {
-                val h = para.trimStart().startsWith("#")
-                Text(bold(para.trimStart('#', ' ').replace("\n", " ")), color = color, style = if (h) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge)
             }
         }
     }
 }
 
-private fun bold(s: String): AnnotatedString = buildAnnotatedString {
-    var rest = s
-    while (true) {
-        val a = rest.indexOf("**")
-        val b = if (a >= 0) rest.indexOf("**", a + 2) else -1
-        if (a < 0 || b < 0) { append(rest); break }
-        append(rest.substring(0, a))
-        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(rest.substring(a + 2, b)) }
-        rest = rest.substring(b + 2)
+private val BULLET = Regex("""^\s*[-*•]\s+(.*)$""")
+private val NUMBERED = Regex("""^\s*(\d+)[.)]\s+(.*)$""")
+private val HEADING = Regex("""^#{1,4}\s+(.*)$""")
+
+/** Line by line: each block's mark ("•", "1.", "#" for a heading, null for a paragraph) and its words. */
+internal fun mdBlocks(src: String): List<Pair<String?, String>> {
+    val out = mutableListOf<Pair<String?, String>>()
+    val para = mutableListOf<String>()
+    fun flush() { if (para.isNotEmpty()) out.add(null to para.joinToString(" ")); para.clear() }
+    src.lines().map { it.trimEnd() }.forEach { line ->
+        val bullet = BULLET.find(line)
+        val numbered = NUMBERED.find(line)
+        val heading = HEADING.find(line)
+        when {
+            bullet != null -> { flush(); out.add("•" to bullet.groupValues[1]) }
+            numbered != null -> { flush(); out.add("${numbered.groupValues[1]}." to numbered.groupValues[2]) }
+            heading != null -> { flush(); out.add("#" to heading.groupValues[1]) }
+            line.isBlank() -> flush()
+            else -> para.add(line.trim())
+        }
     }
+    flush()
+    return out
+}
+
+private val INLINE = Regex("""\*\*[^*]+\*\*|\*[^*\s][^*]*\*|`[^`]+`""")
+
+private fun inline(s: String): AnnotatedString = buildAnnotatedString {
+    var last = 0
+    for (m in INLINE.findAll(s)) {
+        append(s.substring(last, m.range.first))
+        val t = m.value
+        when {
+            t.startsWith("**") -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(t.drop(2).dropLast(2)) }
+            t.startsWith("`") -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) { append(t.drop(1).dropLast(1)) }
+            else -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(t.drop(1).dropLast(1)) }
+        }
+        last = m.range.last + 1
+    }
+    append(s.substring(last))
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -445,7 +485,7 @@ private fun Days(w: PWeek, today: String, actions: CoachActions) {
                     if (d.sessions.isEmpty() && d.extras.isEmpty()) {
                         Text(stringResource(R.string.common_rest), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp, top = 14.dp))
                     }
-                    d.sessions.forEach { s -> SessionRow(s) { actions.openSession(s.date, s.kind) } }
+                    d.sessions.forEach { s -> SessionRow(s, "${s.date}:${s.kind}" in actions.onWatch) { actions.openSession(s.date, s.kind) } }
                     d.extras.forEach { x ->
                         Row(Modifier.press(onClick = { actions.openActivity(x.id) }).clip(CircleShape).background(cs.secondaryContainer).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             // Done, beyond the plan: a tick, not a plus (which reads as "add this").
@@ -460,7 +500,7 @@ private fun Days(w: PWeek, today: String, actions: CoachActions) {
 }
 
 @Composable
-private fun SessionRow(s: PSession, onClick: () -> Unit) {
+private fun SessionRow(s: PSession, onWatch: Boolean, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val data = LocalData.current
     Row(
@@ -473,6 +513,7 @@ private fun SessionRow(s: PSession, onClick: () -> Unit) {
             Text(s.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             // What it is, and the weather expected then while it's in the forecast (as a workout's row shows its own).
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (onWatch) { Icon(Glyphs["watch"], stringResource(R.string.coach_on_your_watch), Modifier.size(14.dp), tint = cs.onSurfaceVariant); Spacer(Modifier.width(4.dp)) }
                 Text(s.line, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 s.weather?.let { Spacer(Modifier.width(8.dp)); WeatherInline(it, MaterialTheme.typography.bodyMedium, cs.onSurfaceVariant, glyph = 15.dp) }
             }
@@ -494,8 +535,9 @@ private fun Pill(text: String, fill: Color, ink: Color) {
 @Composable
 private fun WholePlan(c: Coach, actions: CoachActions) {
     val cs = MaterialTheme.colorScheme
-    val max = (c.weeks.maxOfOrNull { if (it.km > 0) it.km else it.minutes } ?: 1.0).coerceAtLeast(1.0)
+    // One unit for every bar, so they share a scale: km, or minutes when a week has none.
     val byKm = c.weeks.all { it.km > 0 }
+    val max = (c.weeks.maxOfOrNull { if (byKm) it.km else it.minutes } ?: 1.0).coerceAtLeast(1.0)
     var open by rememberSaveable { mutableStateOf(c.weeks.indexOfFirst { it.time == "current" }) }
     Card {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {

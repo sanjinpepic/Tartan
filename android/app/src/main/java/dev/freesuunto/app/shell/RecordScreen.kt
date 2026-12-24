@@ -218,7 +218,7 @@ fun RecordScreen(m: RecordModel, back: () -> Unit, navSpace: Boolean = true) {
                 when {
                     r.gpsError != null -> Line("warn", r.gpsError, cs.error)
                     r.accuracy == null -> if (r.status == "idle") Line("pin", stringResource(R.string.record_the_gps_starts_with_the_run), cs.onSurfaceVariant) else Row(verticalAlignment = Alignment.CenterVertically) { LoadingIndicator(Modifier.size(22.dp)); Text(stringResource(R.string.record_finding_gps), modifier = Modifier.padding(start = 8.dp)) }
-                    else -> Line("pin", if (r.accuracy <= 15) stringResource(R.string.record_gps_good_m, r.accuracy) else if (r.accuracy <= 35) stringResource(R.string.record_gps_fair_m, r.accuracy) else stringResource(R.string.record_weak_gps_m_distance_waits_for, r.accuracy), if (r.accuracy <= 15) data.good else if (r.accuracy <= 35) data.watch else cs.error)
+                    else -> Line("pin", if (r.accuracy <= 15) stringResource(R.string.record_gps_good_m, r.accuracy) else if (r.accuracy <= 35) stringResource(R.string.record_gps_fair_m, r.accuracy) else stringResource(R.string.record_weak_gps_m_distance_waits_for, r.accuracy), if (r.accuracy <= 15) data.good else if (r.accuracy <= 35) cs.onSurfaceVariant else data.watch)
                 }
                 // Finishing can't be undone: the first tap asks, the second finishes.
                 var finishArmed by remember { mutableStateOf(false) }
@@ -342,7 +342,8 @@ private fun Past(m: RecordModel) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(p.name, style = MaterialTheme.typography.titleSmall)
-                    Text(stringResource(R.string.record_pending_line, dateShort(p.start), String.format(java.util.Locale.getDefault(), "%.2f", p.km), clock(p.movingS)), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    val line = stringResource(R.string.record_pending_line, dateShort(p.start), String.format(java.util.Locale.getDefault(), "%.2f", p.km), clock(p.movingS))
+                    Text(if (p.strava == "error") "$line · ${stringResource(R.string.record_upload_failed)}" else line, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 }
                 when (p.strava) {
                     "done" -> Text(stringResource(R.string.common_on_strava), style = MaterialTheme.typography.labelMedium, color = data.good, modifier = Modifier.clip(CircleShape).background(data.goodContainer).padding(horizontal = 10.dp, vertical = 4.dp))

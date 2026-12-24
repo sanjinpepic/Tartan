@@ -103,7 +103,9 @@ class TartanShellPlugin : Plugin() {
     /** The page's address after the #, for which Settings group is showing. */
     private var hash by mutableStateOf("")
     /** The Settings group last shown natively (where the gear opens). */
-    private var settingsGroup by mutableStateOf("training")
+    private var settingsGroup by mutableStateOf("sources")
+    /** The coming sessions on the watch ("date:kind"), as last read. */
+    private var watchOn by mutableStateOf(emptySet<String>())
     private var activities by mutableStateOf<List<Act>?>(null)
     private var today by mutableStateOf<Today?>(null)
     private var coach by mutableStateOf<Coach?>(null)
@@ -123,6 +125,9 @@ class TartanShellPlugin : Plugin() {
 
     /** Screens whose data needs reading again: something wrote since (a sync, a mark…). And the day each was read. */
     private val stale = mutableSetOf("today", "coach", "activities")
+    /** Screens whose read didn't come: with nothing to show from before, they say so and offer to try again. */
+    private var failed by mutableStateOf(emptySet<String>())
+    private fun again(which: String): (() -> Unit)? = if (which in failed) ({ failed = failed - which; stale.add(which); freshen(which) }) else null
     /** Every workout, kept as a file (it can be a few thousand): drawn at once on the next start. */
     private val activitiesFile by lazy { java.io.File(context.cacheDir, "activities.json") }
     private val readOn = HashMap<String, String>()
@@ -232,6 +237,7 @@ class TartanShellPlugin : Plugin() {
     /** A planned session's sheet, native. */
     private fun openSession(date: String, kind: String) {
         session = SessionModel(scope, shellApi, date, kind).also { it.load() }
+        scope.launch { coachActions.watchWeek(false) }
         screen?.let { it.removeCallbacks(hide); it.visibility = View.VISIBLE }
     }
 
@@ -239,6 +245,7 @@ class TartanShellPlugin : Plugin() {
         override fun openWorkout(id: String) { this@TartanShellPlugin.openWorkout(id) }
         override fun chat(conversation: String?, prefill: String?) { coachActions.chat(conversation, prefill) }
         override fun go(hash: String) { this@TartanShellPlugin.go(hash, null) }
+        override val onWatch get() = coachActions.onWatch
     }
 
     /** Reads, writes and the page's own abilities, for the native models. */
@@ -309,6 +316,9 @@ class TartanShellPlugin : Plugin() {
             return try { api(path, "POST", body, id = id, stream = true).first } finally { streams.remove(id) }
         }
         override suspend fun watchWeek(send: Boolean) = shellApi.call("watchWeek", org.json.JSONObject().put("send", send)).getOrNull()?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
+            ?.also { r -> r.optJSONArray("on")?.let { a -> watchOn = (0 until a.length()).map { a.optString(it) }.toSet() } }
+        // Only while the plan goes to a Suunto (Settings → Sources → Plan on your watch).
+        override val onWatch get() = if (PlanDest.get(context) == "suunto") watchOn else emptySet()
         override suspend fun planOut(op: String) = shellApi.call("planOut", org.json.JSONObject().put("op", op)).fold({ runCatching { org.json.JSONObject(it) }.getOrNull() }, { org.json.JSONObject().put("error", it.message) })
         override fun planMade(said: String) {
             this@TartanShellPlugin.said = said
@@ -323,7 +333,7 @@ class TartanShellPlugin : Plugin() {
             str(R.string.common_how_is_my_training_going),
             if (c?.plan != null) str(R.string.shell_should_i_change_anything_this_week) else str(R.string.common_make_me_a_training_plan),
             str(R.string.common_was_my_last_run_too_hard),
-            c?.goal?.let { str(R.string.shell_am_i_on_track, it) } ?: str(R.string.shell_what_race_could_i_aim_for),
+            c?.goalAsk?.let { str(R.string.shell_am_i_on_track, it) } ?: str(R.string.shell_what_race_could_i_aim_for),
             str(R.string.common_why_has_my_easy_pace_changed),
         )
     }
@@ -429,14 +439,17 @@ class TartanShellPlugin : Plugin() {
     /** Routes: the list, and the editor open (by the address: route/<id>, route/new, route/new/loop-10). */
     private val routes by lazy { RoutesModel(scope, shellApi) }
     private var routeEditor by mutableStateOf<RouteEditor?>(null)
-    private val routesActions = object : RoutesActions { override fun go(hash: String) = this@TartanShellPlugin.go(hash, null) }
+    private val routesActions = object : RoutesActions {
+        override fun go(hash: String) = this@TartanShellPlugin.go(hash, null)
+        override fun say(text: String) { said = text }
+    }
     private fun editorFor(h: String): RouteEditor {
         val parts = h.split("/")
         val id = parts.getOrNull(1)?.let { java.net.URLDecoder.decode(it, "UTF-8") } ?: "new"
         val loop = if (id == "new") Regex("^loop-(\\d+)$").find(parts.getOrNull(2) ?: "")?.groupValues?.get(1)?.toIntOrNull() ?: 0 else 0
         val cur = routeEditor
-        // The same route (or one just saved from new): keep the editor as it is.
-        if (cur != null && (cur.id == id || cur.savedId == id) && cur.wantLoop == loop) return cur
+        // While it shows, the editor as it is (also one just saved from new); opened again, only if it still holds this route.
+        if (cur != null && cur.wantLoop == loop && (if (shown == "route") cur.id == id || cur.savedId == id else cur.keeps(id))) return cur
         return RouteEditor(scope, shellApi, id, loop).also { routeEditor = it }
     }
 
@@ -454,7 +467,8 @@ class TartanShellPlugin : Plugin() {
     private var face by mutableStateOf<FaceModel?>(null)
     private fun faceFor(h: String): FaceModel {
         val arg = h.split("/").getOrNull(1)?.ifEmpty { null }?.let { java.net.URLDecoder.decode(it, "UTF-8") } ?: "new"
-        face?.takeIf { it.arg == arg || it.savedId == arg }?.let { return it }
+        // As with a route: kept while it shows; opened again, only if it still holds this face.
+        face?.takeIf { if (shown == "face") it.arg == arg || it.savedId == arg else it.keeps(arg) }?.let { return it }
         return FaceModel(scope, shellApi, arg) { settingsExtras.watch?.forget() }.also { face = it }
     }
 
@@ -505,15 +519,15 @@ class TartanShellPlugin : Plugin() {
                         label = "screens",
                     ) { which ->
                         when (which) {
-                            "today" -> TodayScreen(today, refreshing, todayActions, navSpace = navOn, onFolded = { todayFolded = it }, onPull = { todayPull = it }, more = todayMore)
-                            "coach" -> CoachScreen(coach, coachActions, weeklySeen, navSpace = navOn, maker = planMaker, setup = settingsExtras.coachSetup)
+                            "today" -> TodayScreen(today, refreshing, todayActions, navSpace = navOn, onFolded = { todayFolded = it }, onPull = { todayPull = it }, more = todayMore, failed = again("today"))
+                            "coach" -> CoachScreen(coach, coachActions, weeklySeen, navSpace = navOn, maker = planMaker, setup = settingsExtras.coachSetup, failed = again("coach"))
                             "chat" -> ChatScreen(chat, go = { go(it, null) }, navSpace = navOn, suggestions = chatSuggestions())
-                            "activities" -> ActivitiesScreen(activities, activitiesActions, navSpace = navOn)
+                            "activities" -> ActivitiesScreen(activities, activitiesActions, navSpace = navOn, failed = again("activities"))
                             "trends" -> ProgressScreen(progress, progressActions, navSpace = navOn)
                             "settings" -> SettingsScreen(settings, settingsGroup, settingsActions, navSpace = navOn, sources = sources, extras = settingsExtras)
-                            "you" -> BodyScreen(body, back = { notifyListeners("back", JSObject()) }, navSpace = navOn)
+                            "you" -> BodyScreen(body, back = ::back, navSpace = navOn)
                             "routes" -> RoutesScreen(routes, routesActions, navSpace = navOn)
-                            "route" -> routeEditor?.let { RouteEditorScreen(it, back = { go("routes", null) }, navSpace = navOn) }
+                            "route" -> routeEditor?.let { androidx.compose.runtime.key(it) { RouteEditorScreen(it, back = { go("routes", null) }, navSpace = navOn) } }
                             "face" -> face?.let { FaceBuilderScreen(it, back = { notifyListeners("back", JSObject()) }, go = { h, word -> if (word != null) said = word; go(h, null) }, navSpace = false) }
                             "record" -> RecordScreen(record, back = { go("today", null) }, navSpace = false)
                             "lift" -> lift?.let { LiftScreen(it, back = { notifyListeners("back", JSObject()) }, done = { go("today", null) }, navSpace = false) }
@@ -529,7 +543,7 @@ class TartanShellPlugin : Plugin() {
                     }
                     workout?.let { w -> w.figure = body.figure; WorkoutSheet(w, onClose = { if (workout === w) closeWorkout() }, go = { go(it, null) }) }
                     session?.let { m -> SessionSheet(m, sessionActions) { word -> if (session === m) { session = null; said = word; screen?.let { it.removeCallbacks(hide); it.postDelayed(hide, 300) } } } }
-                    pairing?.let { p -> PairSheet(p) { if (pairing === p) { pairing = null; sources.forget(); sources.ensure(); later() } } }
+                    pairing?.let { p -> PairSheet(p) { if (pairing === p) { pairing = null; sources.follow(p); sources.forget(); sources.ensure(); later() } } }
                     scanning?.let { hint -> QrScanner(hint) { text -> scanning = null; scanCall?.resolve(JSObject().put("text", text)); scanCall = null; later() } }
                     if (boardOpen) BoardSheet(board, { id -> notifyListeners("go", JSObject().put("hash", "").put("action", "laneSync").put("lane", id)) }) { boardOpen = false }
                     intro?.let { m -> IntroScreen(m, settings, sources, settingsExtras) { if (intro === m) { intro = null; screen?.let { it.removeCallbacks(hide); it.postDelayed(hide, 300) } } } }
@@ -574,7 +588,7 @@ class TartanShellPlugin : Plugin() {
                 // An unsaved route asks once before it's left.
                 if (shown == "route" && routeEditor?.mayLeave() == false) return
                 if (shown == "face" && face?.mayLeave() == false) return
-                notifyListeners("back", JSObject())
+                back()
             }
         })
     }
@@ -596,6 +610,12 @@ class TartanShellPlugin : Plugin() {
         else -> null
     }
 
+    /** Back: the page decides (web/lib/shell.ts onBack), except from Body, which goes to the tab it was opened from. */
+    private fun back() {
+        if (shown == "you" && !hidden && bodyFrom != "today") go(bodyFrom, null) else notifyListeners("back", JSObject())
+    }
+    private var bodyFrom = "today"
+
     /** The native Settings group an address asks for (an unknown one: the last shown). */
     private fun settingsGroupOf(h: String): String? {
         // Back from Strava's sign-in (#sync): Sources.
@@ -616,6 +636,7 @@ class TartanShellPlugin : Plugin() {
             told = true
             notifyListeners("screen", JSObject().put("native", next != null), true)
         }
+        if (next == "you" && shown != "you") bodyFrom = shown?.takeIf { it in listOf("coach", "activities", "trends") } ?: "today"
         shown = next
         val s = screen ?: return
         s.removeCallbacks(hide)
@@ -702,9 +723,10 @@ class TartanShellPlugin : Plugin() {
         stale.remove("today")
         val t = scope.async { get("/api/today") }
         val p = scope.async { get("/api/plan") }
-        val todayJson = t.await() ?: run { stale.add("today"); return }
+        val todayJson = t.await() ?: run { stale.add("today"); failed = failed + "today"; return }
         val planJson = p.await()
         today = runCatching { parseToday(todayJson, planJson) }.getOrNull() ?: today
+        failed = if (today == null) failed + "today" else failed - "today"
         readOn["today"] = java.time.LocalDate.now().toString()
         loadMore()
         prefs.edit().putString("todayJson", todayJson).putString("planJson", planJson).apply()
@@ -715,10 +737,11 @@ class TartanShellPlugin : Plugin() {
         val p = scope.async { get("/api/plan") }
         val st = scope.async { get("/api/coach/status") }
         val w = scope.async { get("/api/plan/weekly") }
-        val planJson = p.await() ?: run { stale.add("coach"); return }
+        val planJson = p.await() ?: run { stale.add("coach"); failed = failed + "coach"; return }
         val statusJson = st.await()
         val weeklyJson = w.await()
         coach = runCatching { parseCoach(planJson, statusJson, weeklyJson) }.getOrNull() ?: coach
+        failed = if (coach == null) failed + "coach" else failed - "coach"
         readOn["coach"] = java.time.LocalDate.now().toString()
         prefs.edit().putString("planJson", planJson).putString("statusJson", statusJson).putString("weeklyJson", weeklyJson).apply()
         // A plan made or gone: Coach draws again.
@@ -727,8 +750,9 @@ class TartanShellPlugin : Plugin() {
 
     private suspend fun fetchActivities() {
         stale.remove("activities")
-        val json = get("/api/library/activities?limit=3000") ?: run { stale.add("activities"); return }
+        val json = get("/api/library/activities?limit=3000") ?: run { stale.add("activities"); failed = failed + "activities"; return }
         activities = kotlinx.coroutines.withContext(Dispatchers.Default) { runCatching { parseActivities(json) }.getOrNull() } ?: activities
+        failed = if (activities == null) failed + "activities" else failed - "activities"
         readOn["activities"] = java.time.LocalDate.now().toString()
         scope.launch(Dispatchers.IO) { runCatching { activitiesFile.writeText(json) } }
     }

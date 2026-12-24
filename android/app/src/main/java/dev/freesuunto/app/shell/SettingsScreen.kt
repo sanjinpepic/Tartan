@@ -303,7 +303,7 @@ private fun TrainingGroup(m: SettingsModel, actions: SettingsActions) {
                     Field(stringResource(R.string.settings_race_name), name, { name = it }, placeholder = "e.g. Göteborgsvarvet")
                     if (race == RACES.lastIndex) Field(stringResource(R.string.settings_race_distance_km), other, { other = it }, number = true)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PickField(stringResource(R.string.settings_date), date.ifEmpty { stringResource(R.string.settings_pick_a_day) }.let { d -> runCatching { dateShort(d) + " " + LocalDate.parse(d).year }.getOrDefault(d) }, { picking = true }, Modifier.weight(1f))
+                        PickField(stringResource(R.string.settings_date), date.ifEmpty { stringResource(R.string.settings_pick_a_day) }.let { d -> dateShort(d) }, { picking = true }, Modifier.weight(1f))
                         Field(stringResource(R.string.common_target_time), target, { target = it }, Modifier.weight(1f), placeholder = "h:mm:ss")
                     }
                 }
@@ -645,7 +645,14 @@ private fun MoreGroup(m: SettingsModel, actions: SettingsActions) {
     x.more?.let { BackupCard(it, Modifier.reveal(i++)) }
     SetCard(stringResource(R.string.common_your_data), "folder", stringResource(R.string.settings_kept_in_this_app_s_own), Modifier.reveal(i++)) {
         m.prefs?.let { Text(stringResource(R.string.common_version_build, it.version, it.build), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) }
-        x.more?.let { mm -> TextButton(onClick = { mm.replayIntro() }) { Text(stringResource(R.string.settings_replay_the_intro)) } }
+        x.more?.let { mm ->
+            LaunchedEffect(Unit) { mm.sample("state") }
+            if (mm.sample) Text(stringResource(R.string.settings_the_sample_data_is_on_storage), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            ButtonFlow(gap = 4.dp) {
+                TextButton(onClick = { mm.replayIntro() }) { ButtonText(stringResource(R.string.settings_replay_the_intro)) }
+                TextButton(onClick = { mm.sample(if (mm.sample) "leave" else "start") }) { ButtonText(stringResource(if (mm.sample) R.string.settings_leave_the_sample_data else R.string.settings_try_it_with_sample_data)) }
+            }
+        }
     }
     // Then how it looks, and the rest.
     m.prefs?.let { p ->

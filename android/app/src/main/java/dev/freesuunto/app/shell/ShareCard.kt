@@ -153,10 +153,10 @@ object ShareCard {
             if (ends) c.drawCircle(pts[0].x, pts[0].y, 16f, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = 0xFFFFFFFF.toInt() })
         } else if (backdrop is Backdrop.Colour) {
             // No route (a treadmill, the gym): the sport's name big instead.
-            c.drawText(w.sport.replaceFirstChar { it.uppercase() }, 96f, 520f, ink.paint(150f, ink.words, 0x40FFFFFF, bold = true))
+            c.drawText(sportTitle(w.sport), 96f, 520f, ink.paint(150f, ink.words, 0x40FFFFFF, bold = true))
         }
-        val day = runCatching { LocalDate.parse((w.startLocal ?: w.start).take(10)).format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.getDefault())) }.getOrDefault(w.start.take(10))
-        c.drawText((w.name ?: w.sport).take(28), 72f, 760f, ink.paint(64f, ink.words, 0xFFFFFFFF.toInt(), bold = true))
+        val day = startedAt(w.startLocal, w.start)?.toLocalDate()?.let { it.format(dayPattern("EEEE d MMMM", it)) } ?: w.start.take(10)
+        c.drawText((w.name ?: sportTitle(w.sport)).take(28), 72f, 760f, ink.paint(64f, ink.words, 0xFFFFFFFF.toInt(), bold = true))
         c.drawText(day, 72f, 816f, ink.paint(38f, ink.words, 0xCCFFFFFF.toInt()))
         val stats = listOfNotNull(
             w.distanceKm?.takeIf { it > 0 }?.let { "%.2f".format(Locale.getDefault(), it) to "km" },

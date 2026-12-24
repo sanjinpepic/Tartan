@@ -297,7 +297,7 @@ class TodayModel(private val scope: CoroutineScope, private val api: SettingsApi
             val (st, text) = api.send("/api/today/nudge", "POST", "{}")
             val o = runCatching { JSONObject(text) }.getOrNull()
             nudge = if (st in 200..299) o?.text("text") else null
-            if (nudge == null) said = str(R.string.common_couldnt_save, o?.text("error") ?: str(R.string.common_didnt_go_through_status, st))
+            if (nudge == null) said = str(R.string.today_couldnt_get_it, o?.text("error") ?: str(R.string.common_didnt_go_through_status, st))
             nudging = false
         }
     }

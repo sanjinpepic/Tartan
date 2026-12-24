@@ -1,5 +1,9 @@
 package dev.freesuunto.app.shell
 
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import dev.freesuunto.app.R
@@ -211,9 +215,10 @@ class LiftModel(private val scope: CoroutineScope, val api: SettingsApi, val dat
         save()
     }
 
-    fun setValue(i: Int, k: Int, kg: Double? = null, reps: Int? = null, seconds: Int? = null) {
-        val e = exercises[i]; val s = e.sets[k]
-        e.sets[k] = s.copy(kg = kg ?: s.kg, reps = reps ?: s.reps, seconds = seconds ?: s.seconds)
+    /** A set's weight, reps or seconds as typed; an emptied field empties it. */
+    fun setValue(i: Int, k: Int, change: (LiftSet) -> LiftSet) {
+        val e = exercises[i]
+        e.sets[k] = change(e.sets[k])
         save()
     }
 
@@ -327,7 +332,7 @@ private fun ExerciseCard(m: LiftModel, i: Int, e: LiftEx, how: (Routine.Exercise
     val t = m.targets[e.id]
     val isOpen = m.open == i
     val done = e.sets.count { it.done }
-    val loaded = t?.loaded ?: e.sets.any { it.kg != null }
+    val loaded = t?.loaded ?: (e.target.has("kg") || e.sets.any { it.kg != null })
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(if (e.allDone && !isOpen) data.goodContainer.copy(alpha = 0.5f) else cs.surfaceContainer).animateContentSize()) {
         Row(Modifier.fillMaxWidth().press(scale = 0.99f, onClick = { m.open = if (isOpen) -1 else i }).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             // The exercise's figure once drawn; until then (or if it can't be) the strength mark, not an empty box.
@@ -349,10 +354,10 @@ private fun ExerciseCard(m: LiftModel, i: Int, e: LiftEx, how: (Routine.Exercise
                 e.sets.forEachIndexed { k, s ->
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(if (s.done) data.goodContainer else cs.surfaceContainerHigh).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("${k + 1}", style = MaterialTheme.typography.titleMedium, color = cs.onSurfaceVariant, modifier = Modifier.width(24.dp))
-                        if (loaded) Num(s.kg?.let { if (it == Math.rint(it)) "${it.toInt()}" else "$it" } ?: "", "kg", Modifier.weight(1f)) { v -> v.replace(",", ".").toDoubleOrNull()?.let { m.setValue(i, k, kg = it) } }
-                        Num((if (e.timed) s.seconds else s.reps)?.toString() ?: "", if (e.timed) stringResource(R.string.lift_s) else stringResource(R.string.lift_reps), Modifier.weight(1f)) { v -> v.toIntOrNull()?.let { if (e.timed) m.setValue(i, k, seconds = it) else m.setValue(i, k, reps = it) } }
+                        if (loaded) Num(s.kg?.let { if (it == Math.rint(it)) "${it.toInt()}" else "$it" } ?: "", "kg", k, Modifier.weight(1f)) { v -> m.setValue(i, k) { it.copy(kg = v.replace(",", ".").toDoubleOrNull()) } }
+                        Num((if (e.timed) s.seconds else s.reps)?.toString() ?: "", if (e.timed) stringResource(R.string.lift_s) else stringResource(R.string.lift_reps), k, Modifier.weight(1f)) { v -> m.setValue(i, k) { if (e.timed) it.copy(seconds = v.toIntOrNull()) else it.copy(reps = v.toIntOrNull()) } }
                         Box(
-                            Modifier.size(48.dp).press(scale = 0.88f, label = stringResource(R.string.lift_set_done, k + 1), onClick = { view.feel(if (s.done) Haptic.Detent else Haptic.Confirm); m.tick(i, k) })
+                            Modifier.size(48.dp).semantics { contentDescription = str(R.string.lift_set_done, k + 1); toggleableState = ToggleableState(s.done) }.press(scale = 0.88f, role = Role.Checkbox, onClick = { view.feel(if (s.done) Haptic.Detent else Haptic.Confirm); m.tick(i, k) })
                                 .clip(CircleShape).background(if (s.done) data.good else cs.surfaceContainerHighest),
                             contentAlignment = Alignment.Center,
                         ) { Icon(Glyphs["check"], null, Modifier.size(22.dp), tint = if (s.done) cs.surface else cs.onSurfaceVariant) }
@@ -360,7 +365,7 @@ private fun ExerciseCard(m: LiftModel, i: Int, e: LiftEx, how: (Routine.Exercise
                 }
                 ButtonFlow(gap = 0.dp) {
                     TextButton(onClick = { m.addSet(i) }) { Icon(Glyphs["plus"], null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); ButtonText(stringResource(R.string.lift_add_a_set)) }
-                    m.catalog[e.id]?.let { c -> TextButton(onClick = { how(c) }) { ButtonText(stringResource(R.string.lift_how_to_do_it)) } }
+                    m.catalog[e.id]?.let { c -> TextButton(onClick = { how(c.copy(dose = doseOf(e.target))) }) { ButtonText(stringResource(R.string.lift_how_to_do_it)) } }
                 }
                 if (e.allDone) {
                     Text(if (e.timed) stringResource(R.string.lift_how_much_longer_could_you_have) else stringResource(R.string.lift_how_many_more_reps_could_you), style = MaterialTheme.typography.bodyMedium)
@@ -373,14 +378,15 @@ private fun ExerciseCard(m: LiftModel, i: Int, e: LiftEx, how: (Routine.Exercise
 
 /** A number in a set: kg, reps or seconds, typed in place. */
 @Composable
-private fun Num(value: String, unit: String, modifier: Modifier, put: (String) -> Unit) {
+private fun Num(value: String, unit: String, set: Int, modifier: Modifier, put: (String) -> Unit) {
     val cs = MaterialTheme.colorScheme
     var text by remember(value) { mutableStateOf(value) }
+    val said = stringResource(R.string.lift_set_field, set + 1, unit)
     Row(modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         BasicTextField(
             text, { text = it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(5); put(text) },
             // 48dp tall, for a thumb between sets; the numbers in the timing board's figures.
-            Modifier.width(60.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).background(cs.raised).padding(horizontal = 10.dp, vertical = 10.dp),
+            Modifier.width(60.dp).heightIn(min = 48.dp).semantics { contentDescription = said }.clip(RoundedCornerShape(12.dp)).background(cs.raised).padding(horizontal = 10.dp, vertical = 10.dp),
             singleLine = true, textStyle = Figure.S.copy(color = cs.onSurface, textAlign = TextAlign.End),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), cursorBrush = SolidColor(cs.primary),
         )
@@ -402,7 +408,8 @@ private fun Rest(m: LiftModel) {
         }
     }
     AnimatedVisibility(m.restEnd > 0, enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
-        val left = ((m.restEnd - now) / 1000).toInt().coerceAtLeast(0)
+        // Rounded up: 90 s starts at 1:30, and 0:00 is Go.
+        val left = ((m.restEnd - now + 999) / 1000).toInt().coerceIn(0, maxOf(1, m.restFor))
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(if (m.restGo) LocalData.current.goodContainer else cs.inverseSurface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(if (m.restGo) stringResource(R.string.lift_go) else "${left / 60}:${(left % 60).toString().padStart(2, '0')}", fontFamily = Condensed, fontWeight = FontWeight.SemiBold, fontSize = 40.sp, lineHeight = 40.sp, color = if (m.restGo) LocalData.current.good else cs.inverseOnSurface)
@@ -411,8 +418,10 @@ private fun Rest(m: LiftModel) {
                     Text(if (m.restGo) m.restNext.removePrefix("Then ").replaceFirstChar { it.uppercase() } else m.restNext, style = MaterialTheme.typography.titleSmall, color = if (m.restGo) cs.onSurface else cs.inverseOnSurface)
                 }
                 if (!m.restGo) {
-                    TextButton(onClick = { m.shiftRest(-15) }) { Text("−15", color = cs.inverseOnSurface) }
-                    TextButton(onClick = { m.shiftRest(15) }) { Text("+15", color = cs.inverseOnSurface) }
+                    val less = stringResource(R.string.lift_15_seconds_less)
+                    val more = stringResource(R.string.lift_15_seconds_more)
+                    TextButton(onClick = { m.shiftRest(-15) }) { Text("−15", Modifier.semantics { contentDescription = less }, color = cs.inverseOnSurface) }
+                    TextButton(onClick = { m.shiftRest(15) }) { Text("+15", Modifier.semantics { contentDescription = more }, color = cs.inverseOnSurface) }
                     TextButton(onClick = { m.stopRest() }) { Text(stringResource(R.string.lift_skip), color = cs.inversePrimary) }
                 }
             }

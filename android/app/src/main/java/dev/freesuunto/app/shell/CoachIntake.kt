@@ -93,7 +93,7 @@ class PlanMaker(private val scope: CoroutineScope, private val actions: CoachAct
                     }
                 }
                 for (i in steps.indices) steps[i] = steps[i].first to true
-                if (status !in 200..299 && error == null) error = str(R.string.coach_the_coach_couldn_t_plan_just, status)
+                if (status !in 200..299 && error == null) error = if (status == 599) str(R.string.coach_no_answer_from_the_coach_try) else str(R.string.coach_the_coach_couldn_t_plan_just, status)
                 outcome = if (saved) "saved" else if (proposed > 0) "proposed" else "none"
                 if (saved) actions.planMade(str(R.string.coach_your_plan_is_ready))
                 else if (proposed > 0) actions.planMade(plural(R.plurals.coach_suggests_accept, proposed, proposed))
@@ -138,7 +138,7 @@ private fun knows(a: Intake): String = listOfNotNull(
 /** The coach planning: its steps as they go, what it says, the way into the conversation. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
-private fun Live(m: PlanMaker, actions: CoachActions, modifier: Modifier) {
+internal fun Live(m: PlanMaker, actions: CoachActions, modifier: Modifier) {
     val cs = MaterialTheme.colorScheme
     Column(modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(cs.primaryContainer).padding(20.dp).animateContentSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {

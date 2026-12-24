@@ -1,5 +1,7 @@
 package dev.freesuunto.app.shell
 
+import java.time.ZoneId
+import java.time.LocalDateTime
 import dev.freesuunto.app.R
 import org.json.JSONArray
 import org.json.JSONObject
@@ -29,6 +31,8 @@ data class Coach(
     val ill: String? = null,
     /** The plan's last day has gone: Coach asks for the next one, as for the first. */
     val ended: Boolean = false,
+    /** The goal as asked about ("Am I on track for 14 Mar?"): the race and its day, or the date alone. */
+    val goalAsk: String? = null,
 )
 
 /** The first plan's questions (web/views/plan.ts intakeCard): the answers so far, the last four weeks, the race. */
@@ -68,8 +72,10 @@ data class PWeek(
     val doneMinutes: Double,
     /** past, current or future. */
     val time: String,
+    /** The plan's target date falls in this week. */
+    val target: Boolean = false,
 ) {
-    val race get() = days.any { d -> d.sessions.any { it.kind == "race" } }
+    val race get() = target || days.any { d -> d.sessions.any { it.kind == "race" } }
 }
 
 private fun JSONObject.str(k: String) = if (has(k) && !isNull(k)) optString(k).ifEmpty { null } else null
@@ -105,10 +111,26 @@ fun duration(min: Double): String {
     return if (m < 60) str(R.string.common_min, m) else "${m / 60} h ${(m % 60).toString().padStart(2, '0')}"
 }
 
+/** Time in a heart-rate zone: under a minute says so, none is "0 min". */
+fun zoneTime(seconds: Double): String = if (seconds >= 1 && seconds < 60) str(R.string.workout_1_min) else duration(seconds / 60)
+
 fun km(x: Double, digits: Int = if (x < 10) 1 else 0): String = String.format(Locale.getDefault(), "%.${digits}f", x)
 
-private val SHORT = DateTimeFormatter.ofPattern("d MMM", Locale.getDefault())
-fun dateShort(iso: String): String = runCatching { LocalDate.parse(iso.take(10)).format(SHORT) }.getOrDefault(iso)
+/** A date's formatter ("d MMM"), with the year after the month when it isn't this year's. */
+fun dayPattern(pattern: String, day: LocalDate, today: LocalDate = LocalDate.now()): DateTimeFormatter =
+    DateTimeFormatter.ofPattern(if (day.year == today.year) pattern else pattern.replace(Regex("M+"), "$0 yyyy"), Locale.getDefault())
+
+/** When a workout started, as the clock said where it was done (start_local), else in the phone's zone. */
+fun startedAt(local: String?, start: String?): LocalDateTime? =
+    runCatching { LocalDateTime.parse(local!!.take(19)) }.getOrNull() ?: runCatching { LocalDateTime.ofInstant(Instant.parse(start), ZoneId.systemDefault()) }.getOrNull()
+
+/** "Tue 28 Oct · 08:18", with the year when it isn't this year's. */
+fun startShort(t: LocalDateTime): String = t.format(dayPattern("EEE d MMM · HH:mm", t.toLocalDate()))
+
+/** A workout without a name: its sport, as a title ("cross_country_skiing": "Cross country skiing"). */
+fun sportTitle(sport: String?): String = sport?.ifEmpty { null }?.replaceFirstChar { it.uppercase() }?.replace('_', ' ') ?: str(R.string.common_workout)
+
+fun dateShort(iso: String): String = runCatching { LocalDate.parse(iso.take(10)).let { it.format(dayPattern("d MMM", it)) } }.getOrDefault(iso)
 fun dayName(iso: String): String = runCatching { LocalDate.parse(iso.take(10)).dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, Locale.getDefault()) }.getOrDefault("")
 fun range(start: String): String = runCatching { "${dateShort(start)} – ${dateShort(LocalDate.parse(start).plusDays(6).toString())}" }.getOrDefault(start)
 
@@ -154,6 +176,7 @@ fun parseCoach(planJson: String, statusJson: String?, weeklyJson: String?): Coac
             it.optString("updated"), it.str("conversation"),
         )
     }
+    val target = p?.str("target_date")
     val weeks = v.optJSONArray("weeks").each { w ->
         val planned = w.optJSONObject("planned") ?: JSONObject()
         val done = w.optJSONObject("done") ?: JSONObject()
@@ -169,10 +192,10 @@ fun parseCoach(planJson: String, statusJson: String?, weeklyJson: String?): Coac
             planned.num("minutes")?.takeIf { it > 0 } ?: (w.num("target_hours")?.times(60) ?: 0.0),
             planned.optInt("sessions"), done.optInt("sessions"), done.optDouble("km", 0.0), done.optDouble("minutes", 0.0),
             w.optString("when"),
+            target != null && w.optJSONArray("days").each { it.optString("date") }.let { d -> d.isNotEmpty() && target >= d.first() && target <= d.last() },
         )
     }
     val race = v.optJSONObject("goals")?.optJSONObject("race")
-    val target = p?.str("target_date")
     val goal = when {
         race?.str("date") != null && race.str("date") == target -> str(R.string.coach_race_on, race.str("name") ?: str(R.string.common_km_race, km(race.optDouble("distance_km"), 1)), dateShort(target!!))
         target != null -> str(R.string.coach_building_to, dateShort(target))
@@ -200,5 +223,5 @@ fun parseCoach(planJson: String, statusJson: String?, weeklyJson: String?): Coac
         )
     }
     val ill = v.optJSONObject("life")?.optJSONObject("ill")?.str("from")
-    return Coach(plan, weeks, v.optString("today"), goal, proposal, last, weekly, ready, intake, ill, ended)
+    return Coach(plan, weeks, v.optString("today"), goal, proposal, last, weekly, ready, intake, ill, ended, if (race?.str("date") == target) goal else target?.let { dateShort(it) })
 }

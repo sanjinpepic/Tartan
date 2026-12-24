@@ -3,13 +3,12 @@ package dev.freesuunto.app.shell
 import dev.freesuunto.app.R
 import org.json.JSONArray
 import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** A workout in the list (Activity in web/types.ts), only what a row shows. */
 data class Act(
     val id: String,
-    /** Local time, as the watch or Strava recorded it. */
+    /** Local time, as the watch or Strava recorded it; the phone's own zone when they didn't say. */
     val start: LocalDateTime?,
     val sport: String,
     val name: String,
@@ -33,7 +32,7 @@ data class Act(
     }
     val big: String get() = km?.let { str(R.string.common_n_km, String.format(Locale.getDefault(), "%.2f", it)) } ?: minutes?.let { duration(it) } ?: ""
     val small: String get() = listOfNotNull(if (km != null) minutes?.let { duration(it) } else null, pace?.let { str(R.string.common_per_km, it) } ?: hr?.let { str(R.string.common_n_bpm, it) }).joinToString(" · ")
-    val whenText: String get() = start?.format(DateTimeFormatter.ofPattern("EEE d MMM · HH:mm", Locale.getDefault())) ?: ""
+    val whenText: String get() = start?.let { startShort(it) } ?: ""
 }
 
 /** A week of workouts: its Monday and totals. */
@@ -48,12 +47,11 @@ private fun org.json.JSONObject.text(k: String): String? = if (!has(k) || isNull
 fun parseActivities(json: String): List<Act> {
     val a = JSONArray(json)
     return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { o ->
-        val start = (o.text("start_local") ?: o.text("start") ?: "").take(19)
         Act(
             o.optString("id"),
-            runCatching { LocalDateTime.parse(start) }.getOrNull(),
+            startedAt(o.text("start_local"), o.text("start")),
             o.text("sport") ?: str(R.string.common_workout),
-            o.text("name") ?: o.text("sport") ?: str(R.string.common_workout),
+            o.text("name") ?: sportTitle(o.text("sport")),
             if (o.isNull("distance_km") || !o.has("distance_km")) null else o.optDouble("distance_km"),
             if (o.isNull("moving_min") || !o.has("moving_min")) null else o.optDouble("moving_min"),
             o.text("avg_pace_min_km"),

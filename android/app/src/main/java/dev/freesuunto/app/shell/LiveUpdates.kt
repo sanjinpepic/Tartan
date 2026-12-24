@@ -115,7 +115,8 @@ object LiveUpdates {
         val km = r.distance / 1000
         val moving = r.moving(now)
         val paused = r.status == "paused"
-        val pace = if (km >= 0.05) (moving / km).roundToInt() else null
+        // The pace now, to 5 s, as on the iPhone's lock screen: the time and the distance already give the average.
+        val pace = if (!paused && r.nowMps > 0.3) (1000 / r.nowMps / 5).roundToInt() * 5 else null
         val title = if (paused) str(R.string.live_paused_km, "%.2f".format(Locale.getDefault(), km)) else str(R.string.common_n_km, "%.2f".format(Locale.getDefault(), km))
         // Running, the time ticks by itself (the system's clock, every second, no updates needed);
         // paused, it stands, in the line.
@@ -144,7 +145,8 @@ object LiveUpdates {
                 .setProgressTrackerIcon(IconCompat.createWithResource(context, R.drawable.ic_live_run))
             (1 until goal.toInt().coerceAtMost(40)).forEach { k -> style.addProgressPoint(NotificationCompat.ProgressStyle.Point(k * 1000).setColor(GOLD)) }
             b.setStyle(style)
-            b.setContentText(str(R.string.live_km_of, text, "%.1f".format(Locale.getDefault(), goal)))
+            val of = "%.1f".format(Locale.getDefault(), goal)
+            b.setContentText(g?.let { "${str(R.string.live_km_of, title, of)} · ${it.detail}" } ?: str(R.string.live_km_of, text, of))
         }
         post(context, RUN_ID, b.build())
     }

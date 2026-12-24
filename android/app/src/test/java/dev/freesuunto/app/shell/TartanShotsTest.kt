@@ -24,6 +24,10 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -268,10 +272,23 @@ class TartanShotsTest {
         assertEquals(android.app.Notification.VISIBILITY_PUBLIC, n.visibility)
         assertEquals(LiveUpdates.BRAND, n.color)
         assertEquals("Pause", n.actions.single().title.toString())
-        assert(x.getCharSequence(android.app.Notification.EXTRA_TEXT).toString().contains("of 9.0 km"))
+        // The pace now (3.1 m/s, to 5 s), not the average; towards the plan's distance.
+        assertEquals("5:25 /km · 151 bpm · of 9.0 km", x.getCharSequence(android.app.Notification.EXTRA_TEXT).toString())
         // The time ticks by itself: the system's chronometer, from when the moving time began.
         assertEquals(true, x.getBoolean(android.app.Notification.EXTRA_SHOW_CHRONOMETER))
         assert(kotlin.math.abs(n.`when` - (now - 1_800_000)) < 5_000)
+    }
+
+    /** A guided run's Live Update: the step leads; the distance done and the step's target stay in the line. */
+    @Test fun liveGuidedRun() {
+        val ctx = rule.activity
+        org.robolectric.Shadows.shadowOf(ctx.application).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val nm = ctx.getSystemService(android.app.NotificationManager::class.java)
+        nm.createNotificationChannel(android.app.NotificationChannel("com.equimaps.capacitor_background_geolocation", "Your run", android.app.NotificationManager.IMPORTANCE_DEFAULT))
+        val guide = GuideNow("Tempo", 1, 4, "Tempo", "4:45–4:55 /km", "run", 250, null, 0.4f, null, false)
+        LiveUpdates.run(ctx, RecNow("paused", System.currentTimeMillis() - 900_000, null, emptyList(), null, 2400.0, 900, 0.0, 148, 5, null, null, 151, 3.4, goalKm = 8.0, planTitle = "Tempo", guide = guide))
+        val x = org.robolectric.Shadows.shadowOf(nm).allNotifications.single().extras
+        assertEquals("Paused · 2.40 km · of 8.0 km · 4:45–4:55 /km", x.getCharSequence(android.app.Notification.EXTRA_TEXT).toString())
     }
 
     /** The home-screen widget, drawn from what the app sends it (TodayWidget). */
@@ -667,6 +684,25 @@ class TartanShotsTest {
         val plan = org.json.JSONObject(fixture("plan.json"))
         plan.put("proposal", org.json.JSONObject("""{"at":"2026-10-29T07:10:00Z","base":"x","source":"weekly","note":"Your long runs have been steady; one more easy day gives the build room.","changes":[{"type":"added","date":"2026-10-30","title":"Easy run","detail":"40 min easy, 103-119 bpm"},{"type":"changed","date":"2026-11-01","title":"Long run","detail":"95 min instead of 88","why":"You held 5:23/km at 138 bpm last Sunday."}]}"""))
         parseCoach(plan.toString(), """{"ready":true}""", """{"week":"2026-10-26","at":"2026-10-29T06:00:00Z","text":"A solid week: **three runs**, all easy.\n\n- Keep Sunday's long run steady\n- Thursday's easy run can be shorter if your legs are heavy","changed":false}""")
+    }
+
+    /** Coach when the plan can't be read: it says so and tries again, no spinner for good. */
+    @Test fun coachCouldntBeRead() {
+        var again = 0
+        rule.setContent { TartanTheme(wallpaper = false, dark = false) { CoachScreen(null, coachActions, failed = { again++ }) } }
+        rule.onNodeWithText("Your plan couldn't be read").assertExists()
+        rule.onNodeWithText("Try again").performClick()
+        assertEquals(1, again)
+    }
+
+    /** The sessions on the watch carry a mark each, by date and kind. */
+    @Test fun coachMarksWhatsOnTheWatch() {
+        val s = coach.weeks.first { it.time == "current" }.days.flatMap { it.sessions }.last()
+        val actions = object : CoachActions by coachActions { override val onWatch get() = setOf("${s.date}:${s.kind}") }
+        rule.mainClock.autoAdvance = false
+        rule.setContent { TartanTheme(wallpaper = false, dark = false) { CoachScreen(coach, actions) } }
+        rule.mainClock.advanceTimeBy(2500)
+        assertEquals(1, rule.onAllNodesWithContentDescription("On your watch", useUnmergedTree = true).fetchSemanticsNodes().size)
     }
 
     private fun coachShot(name: String, dark: Boolean, scroll: Int = 0, model: Coach? = null) {
@@ -2249,6 +2285,38 @@ class TartanShotsTest {
         assertEquals(2, m.routes!!.size)
     }
 
+    /** A GPX file that isn't one: the list says so (it used to say nothing). */
+    @Test fun saysWhatAnImportDid() {
+        val api = object : SettingsApi by routesApi {
+            override suspend fun send(path: String, method: String, body: String?) = if (body == "gpx") 200 to """{"id":"r3","name":"Loop","distance_m":5000}""" else 400 to """{"error":"That isn't a GPX file."}"""
+        }
+        val m = RoutesModel(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined), api)
+        rule.setContent { TartanTheme(wallpaper = false, dark = false) { RoutesScreen(m, object : RoutesActions { override fun go(hash: String) {} }) } }
+        assertEquals(null, kotlinx.coroutines.runBlocking { m.import("photo.gpx", "not gpx") })
+        rule.waitForIdle()
+        rule.onNodeWithText("That isn't a GPX file.").assertExists()
+        assertEquals("r3", kotlinx.coroutines.runBlocking { m.import("loop.gpx", "gpx") })
+        assertEquals("Imported Loop, 5.00 km.", m.said)
+    }
+
+    /** New route: a draft comes back, but once it's saved (or left on purpose) the next one starts empty. */
+    @Test fun aNewRouteStartsFresh() = kotlinx.coroutines.runBlocking {
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)
+        val e = RouteEditor(scope, routesApi, "new", 0)
+        e.mode = "straight"
+        assert(!e.keeps("new"))
+        e.add(24.93 to 60.18); e.add(24.94 to 60.18)
+        assert(e.keeps("new") && !e.keeps("r1"))
+        e.savedId = "r9"; e.dirty = false
+        assert(!e.keeps("new") && e.keeps("r9")) { "saved: New route is another one" }
+        val left = RouteEditor(scope, routesApi, "new", 0).apply { mode = "straight"; add(24.93 to 60.18); add(24.94 to 60.18) }
+        assert(!left.mayLeave() && left.mayLeave() && !left.keeps("new")) { "left on purpose: it doesn't come back" }
+        // The splits were for the line before.
+        e.splits = emptyList()
+        e.add(24.95 to 60.18)
+        assertEquals(null, e.splits)
+    }
+
     @Test fun editsARoute() = kotlinx.coroutines.runBlocking {
         val e = RouteEditor(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined), routesApi, "new", 0)
         e.mode = "straight"
@@ -2368,7 +2436,7 @@ class TartanShotsTest {
         m.tick(0, 0)
         assert(m.started != null && m.restEnd > 0) { "a ticked set starts the rest" }
         assertEquals("Then set 2", m.restNext)
-        m.setValue(0, 1, kg = 42.5)
+        m.setValue(0, 1) { it.copy(kg = 42.5) }
         assertEquals(42.5, m.exercises[0].sets[1].kg)
         m.addSet(1)
         assertEquals(4, m.exercises[1].sets.size)
@@ -2385,6 +2453,11 @@ class TartanShotsTest {
         }
         rule.mainClock.advanceTimeBy(1500)
         save("lift-session")
+        // Each field says which set it is; emptied, the number goes.
+        rule.onNodeWithContentDescription("Set 2 kg").performTextClearance()
+        rule.mainClock.advanceTimeBy(200)
+        assertEquals(null, m.exercises[0].sets[1].kg)
+        m.setValue(0, 1) { it.copy(kg = 42.5) }
         assert(m.finish())
         assertEquals(1, m.summary!!.prs.size)
         assert(m.finishedAt != null)
@@ -2417,6 +2490,8 @@ class TartanShotsTest {
         assert(!m.mayLeave() && m.mayLeave()) { "asks once" }
         m.save()?.join()
         assertEquals(1, saved); assert(m.saved && !m.dirty)
+        // Saved: Design a face starts a new one, and this one opens under its own address.
+        assert(!m.keeps("copy") && !m.keeps("new"))
         assertEquals(false, org.json.JSONObject(faceSaves[0]).getBoolean("saved"))
         rule.mainClock.autoAdvance = false
         rule.setContent {
@@ -2454,6 +2529,43 @@ class TartanShotsTest {
             m.done(false); assert(m.leaving)
             assert("introStep" in calls && "introDone" in calls)
         }
+    }
+
+    /** "I have a backup": its file and passphrase, nothing about setting up a new one. */
+    @Test fun introBackup() {
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)
+        val m = IntroModel(scope, extrasApi, 0).also { it.open("backup") }
+        val extras = SettingsExtras(more = MoreModel(scope, extrasApi))
+        rule.mainClock.autoAdvance = false
+        rule.setContent { TartanTheme(wallpaper = false, dark = false) { IntroBody(m, settingsModel(), SourcesModel(scope, sourcesApi), extras) } }
+        rule.mainClock.advanceTimeBy(3000)
+        rule.onNodeWithText("Pick the backup file").assertExists()
+        rule.onNodeWithText("Its passphrase").assertExists()
+        rule.onNodeWithText("Set passphrase").assertDoesNotExist()
+        rule.onNodeWithText("Restore").assertIsNotEnabled()
+    }
+
+    /** From your PC: Tartan opens once everything is over, not while it's still copying. */
+    @Test fun introWaitsForThePc() {
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)
+        val copied = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val api = object : SettingsApi by sourcesApi {
+            override suspend fun call(name: String, args: org.json.JSONObject): Result<String> = when (name) {
+                "pcPair" -> Result.success("""{"url":"http://192.168.1.20:5173","name":"PC"}""")
+                "pcSync" -> { copied.await(); Result.success("\"Both have everything.\"") }
+                else -> sourcesApi.call(name, args)
+            }
+        }
+        val src = SourcesModel(scope, api).also { it.ensure() }
+        val m = IntroModel(scope, extrasApi, 0).also { it.open("pc") }
+        rule.mainClock.autoAdvance = false
+        rule.setContent { TartanTheme(wallpaper = false, dark = false) { IntroBody(m, settingsModel(), src, SettingsExtras()) } }
+        src.pcPair("192.168.1.20:5173", "K7QM3-XPA9R")
+        rule.mainClock.advanceTimeBy(3000)
+        rule.onNodeWithText("Open Tartan").assertIsNotEnabled()
+        copied.complete(Unit)
+        rule.mainClock.advanceTimeBy(500)
+        rule.onNodeWithText("Open Tartan").assertIsEnabled()
     }
 
     @Test fun introWelcome() = introShot("intro-welcome", 0)

@@ -61,7 +61,15 @@ class MoreModel(private val scope: CoroutineScope, private val api: SettingsApi)
     /** A backup came back: the app starts again with it. */
     var restored by mutableStateOf(false)
 
+    /** Tartan is showing its sample data (lib/demo.ts). */
+    var sample by mutableStateOf(false)
+
     fun ensure() = scope.launch { backup(JSONObject().put("op", "state")); recorder("state") }
+
+    /** The sample data: whether it's on; "start" or "leave" (the page starts again on the other storage). */
+    fun sample(op: String) = scope.launch {
+        api.call("demo", JSONObject().put("op", op)).fold({ sample = JSONObject(it).optBoolean("on") }, { if (op != "state") said = it.message })
+    }
 
     private suspend fun backup(args: JSONObject): Boolean {
         val r = api.call("backup", args)
@@ -109,19 +117,9 @@ private fun bytes(n: Double) = if (n < 1024) "${n.toInt()} B" else if (n < 1024 
 @Composable
 fun BackupCard(m: MoreModel, modifier: Modifier) {
     val cs = MaterialTheme.colorScheme
-    val context = LocalContext.current
     LaunchedEffect(Unit) { m.ensure() }
     val b = m.backup ?: return
     var restoring by remember { mutableStateOf(false) }
-    var file by remember { mutableStateOf<Pair<String, ByteArray>?>(null) }
-    var pass by remember { mutableStateOf("") }
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u: Uri? ->
-        if (u == null) return@rememberLauncherForActivityResult
-        file = runCatching {
-            val name = context.contentResolver.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "backup.tartan"
-            name to (context.contentResolver.openInputStream(u)?.use { it.readBytes() } ?: ByteArray(0))
-        }.getOrNull()
-    }
     SetCard(
         stringResource(R.string.settings_backups), "history",
         b.last?.let { stringResource(if (b.where == "Documents/Tartan") R.string.settings_last_backup_docs else R.string.settings_last_backup, ago(java.time.Instant.ofEpochMilli(it).toString())) } ?: stringResource(R.string.settings_no_backup_yet_if_this_phone),
@@ -143,12 +141,29 @@ fun BackupCard(m: MoreModel, modifier: Modifier) {
             TextButton(onClick = { m.backupDo("change") }) { Text(stringResource(R.string.settings_change_passphrase)) }
         }
         TextButton(onClick = { restoring = !restoring }, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text(stringResource(R.string.settings_restore_from_a_backup)) }
-        if (restoring) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton(onClick = { pick.launch(arrayOf("*/*")) }) { Text(file?.first ?: stringResource(R.string.settings_pick_the_backup_file)) }
-            Field(stringResource(R.string.settings_its_passphrase), pass, { pass = it }, secret = true)
-            Text(stringResource(R.string.settings_what_s_in_the_backup_replaces), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-            Button(onClick = { file?.let { (n, bytes) -> m.restore(n, bytes, pass) } }, enabled = file != null && pass.isNotEmpty() && m.busy == null) { Icon(Glyphs["undo"], null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(if (m.busy == "restore") stringResource(R.string.settings_restoring) else stringResource(R.string.settings_restore)) }
-        }
+        if (restoring) RestoreForm(m)
+    }
+}
+
+/** Bring a backup back: its file, its passphrase, what it replaces (also the intro's "I have a backup"). */
+@Composable
+fun RestoreForm(m: MoreModel) {
+    val cs = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    var file by remember { mutableStateOf<Pair<String, ByteArray>?>(null) }
+    var pass by remember { mutableStateOf("") }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u: Uri? ->
+        if (u == null) return@rememberLauncherForActivityResult
+        file = runCatching {
+            val name = context.contentResolver.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "backup.tartan"
+            name to (context.contentResolver.openInputStream(u)?.use { it.readBytes() } ?: ByteArray(0))
+        }.getOrNull()
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilledTonalButton(onClick = { pick.launch(arrayOf("*/*")) }) { Text(file?.first ?: stringResource(R.string.settings_pick_the_backup_file)) }
+        Field(stringResource(R.string.settings_its_passphrase), pass, { pass = it }, secret = true)
+        Text(stringResource(R.string.settings_what_s_in_the_backup_replaces), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        Button(onClick = { file?.let { (n, bytes) -> m.restore(n, bytes, pass) } }, enabled = file != null && pass.isNotEmpty() && m.busy == null) { Icon(Glyphs["undo"], null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(if (m.busy == "restore") stringResource(R.string.settings_restoring) else stringResource(R.string.settings_restore)) }
     }
 }
 

@@ -1,5 +1,6 @@
 package dev.freesuunto.app.shell
 
+import androidx.compose.runtime.mutableStateListOf
 import dev.freesuunto.app.R
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -191,12 +192,15 @@ class ProgressModel(private val scope: CoroutineScope, private val get: suspend 
     val anxious = mutableStateMapOf<Int, Anxious>()
     /** Your season (GET /api/season), by range: year or plan. */
     val season = mutableStateMapOf<String, Season>()
+    /** What couldn't be read ("week 2026-10-26", "range 84", "season year"): said, with Try again. */
+    val failed = mutableStateListOf<String>()
     private var readOn: String? = null
 
     /** Your season, read once a day per range (the coach may word its closing line). */
     fun loadSeason(range: String) {
         if (range in season) return
-        scope.launch { get("/api/season?range=$range&coach=1")?.let { runCatching { parseSeason(it) }.getOrNull() }?.let { season[range] = it } }
+        failed.remove("season $range")
+        scope.launch { get("/api/season?range=$range&coach=1")?.let { runCatching { parseSeason(it) }.getOrNull() }?.let { season[range] = it } ?: failed.add("season $range") }
     }
 
     fun forget() {
@@ -209,15 +213,18 @@ class ProgressModel(private val scope: CoroutineScope, private val get: suspend 
         if (readOn != today) { forget(); readOn = today }
         if (range == 7) {
             val key = weekOf ?: ""
-            if (key !in weeks) scope.launch {
+            if (key in weeks) return
+            failed.remove("week $key")
+            scope.launch {
                 val w = scope.async { get("/api/week${weekOf?.let { "?start=$it" } ?: ""}") }
                 val p = scope.async { get("/api/plan") }
-                w.await()?.let { runCatching { parseWeek(it, p.await()) }.getOrNull() }?.let { weeks[key] = it }
+                w.await()?.let { runCatching { parseWeek(it, p.await()) }.getOrNull() }?.let { weeks[key] = it } ?: failed.add("week $key")
             }
             return
         }
         val r = range
         if (r in dash) return
+        failed.remove("range $r")
         val n = (r / 7).coerceIn(8, 52)
         val gridWeeks = (r / 7).coerceIn(12, 53)
         scope.launch {
@@ -226,7 +233,7 @@ class ProgressModel(private val scope: CoroutineScope, private val get: suspend 
             val g = scope.async { get("/api/days?days=${gridWeeks * 7}") }
             val a = scope.async { get("/api/anxiety?weeks=${(r / 7).coerceIn(4, 53)}") }
             val u = scope.async { get("/api/durability?weeks=${maxOf(8, r / 7)}") }
-            d.await()?.let { runCatching { parseDash(it) }.getOrNull() }?.let { dash[r] = it }
+            d.await()?.let { runCatching { parseDash(it) }.getOrNull() }?.let { dash[r] = it } ?: failed.add("range $r")
             s.await()?.let { runCatching { parseShape(it) }.getOrNull() }?.let { shape[r] = it }
             g.await()?.let { runCatching { parseDays(it) }.getOrNull() }?.let { dayLoads[r] = it }
             a.await()?.let { runCatching { parseAnxious(it) }.getOrNull() }?.let { anxious[r] = it }

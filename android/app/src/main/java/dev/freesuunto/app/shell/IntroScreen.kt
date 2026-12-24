@@ -1,5 +1,6 @@
 package dev.freesuunto.app.shell
 
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.ui.res.stringResource
 import dev.freesuunto.app.R
 import androidx.compose.animation.AnimatedContent
@@ -324,6 +325,7 @@ private fun Board() {
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun FromPc(m: IntroModel, sources: SourcesModel) {
     LaunchedEffect(Unit) { sources.ensure() }
@@ -331,7 +333,12 @@ private fun FromPc(m: IntroModel, sources: SourcesModel) {
     PcCard(sources, Modifier)
     if (sources.pc != null) {
         Fine(stringResource(R.string.intro_connect_strava_on_this_phone_in))
-        Button(onClick = { m.done(true) }, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text(stringResource(R.string.common_open_tartan), style = MaterialTheme.typography.titleMedium) }
+        // Opening starts the page again, and the page is what's bringing it over: not while it does.
+        val copying = sources.busy == "pc"
+        Button(onClick = { m.done(true) }, enabled = !copying, modifier = Modifier.fillMaxWidth().height(56.dp)) {
+            if (copying) { LoadingIndicator(Modifier.size(24.dp)); Spacer(Modifier.width(10.dp)) }
+            Text(stringResource(R.string.common_open_tartan), style = MaterialTheme.typography.titleMedium)
+        }
     }
 }
 
@@ -341,7 +348,7 @@ private fun FromBackup(m: IntroModel, extras: SettingsExtras) {
     // Restored: the page starts again with it, and the intro is over.
     LaunchedEffect(more.restored) { if (more.restored) { delay(900); m.done(false) } }
     Title(stringResource(R.string.intro_restore_your_backup), stringResource(R.string.intro_pick_the_backup_file_tartan_backup))
-    BackupCard(more, Modifier)
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(20.dp)) { RestoreForm(more) }
 }
 
 /** When you train: the quick picks, your own times, reminders; and who you are, if nothing's said. */
@@ -440,7 +447,9 @@ private fun IntroSources(s: SourcesModel) {
     var icu by remember { mutableStateOf(false) }
     Source("heart", stringResource(R.string.common_health_connect), stringResource(R.string.intro_samsung_health_suunto_fitbit_coros_polar), s.hc?.on == true, stringResource(R.string.intro_connected_workouts_come_in_with_each), 0) { s.hcDo("connect") }
     Source("strava", "Strava", stringResource(R.string.intro_your_whole_history_every_stream), s.strava?.connected == true, s.strava?.name?.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.intro_connected_as, it) } ?: stringResource(R.string.intro_connected), 1) { strava = true }
-    Source("watch", stringResource(R.string.common_your_watch), stringResource(R.string.intro_straight_off_your_wrist_over_bluetooth), s.watch?.connected == true, s.watch?.name?.ifEmpty { null }?.let { stringResource(R.string.common_connected_to, it) } ?: stringResource(R.string.intro_connected), 2) { watch = true }
+    // A Garmin is connected through Garmin Connect, with no Bluetooth connection of Tartan's own.
+    val garmin = s.watch?.takeIf { it.brand == "garmin" }
+    Source("watch", stringResource(R.string.common_your_watch), stringResource(R.string.intro_straight_off_your_wrist_over_bluetooth), garmin != null || s.watch?.connected == true, (if (garmin != null) s.garmin?.name?.ifEmpty { null } ?: garmin.brandName else s.watch?.name)?.ifEmpty { null }?.let { stringResource(R.string.common_connected_to, it) } ?: stringResource(R.string.intro_connected), 2) { watch = true }
     Source("trends", "intervals.icu", stringResource(R.string.intro_garmin_coros_polar_wahoo_zwift_a), s.icu?.connected == true, s.icu?.name?.let { stringResource(R.string.intro_connected_as, it) } ?: stringResource(R.string.intro_connected), 3) { icu = true }
     if (strava) StravaFlow(s) { strava = false }
     if (icu) IcuFlow(s) { icu = false }

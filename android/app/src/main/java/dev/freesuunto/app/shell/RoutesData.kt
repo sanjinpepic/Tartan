@@ -75,13 +75,16 @@ class RoutesModel(private val scope: CoroutineScope, val api: SettingsApi) {
     var routes by mutableStateOf<List<RouteItem>?>(null)
     var home by mutableStateOf<LngLat?>(null)
     var said by mutableStateOf<String?>(null)
+    /** The list couldn't be read. */
+    var failed by mutableStateOf(false)
     private var read = false
 
     fun forget() { read = false }
     fun ensure() {
         if (read) return
         read = true
-        scope.launch { api.get("/api/routes")?.let { runCatching { parseRoutes(it) }.getOrNull() }?.let { (l, h) -> routes = l; home = h } }
+        failed = false
+        scope.launch { api.get("/api/routes")?.let { runCatching { parseRoutes(it) }.getOrNull() }?.let { (l, h) -> routes = l; home = h } ?: run { read = false; failed = true } }
     }
 
     /** A GPX file picked on the phone; the new route's id (it opens in the editor). */
@@ -123,6 +126,8 @@ class RouteEditor(private val scope: CoroutineScope, val api: SettingsApi, val i
     var canUndo by mutableStateOf(false)
     private var heightsJob: Job? = null
     private var leaveArmed = false
+    /** Left with its changes, after being asked: they don't come back. */
+    private var left = false
 
     val line get() = lineOf(segs)
     val total get() = line.let { l -> (1 until l.size).sumOf { metres(l[it - 1], l[it]) } }
@@ -231,6 +236,8 @@ class RouteEditor(private val scope: CoroutineScope, val api: SettingsApi, val i
 
     /** Heights follow once the line has settled (half a second without a change). */
     private fun settled() {
+        // Splits worked out for the line before don't fit this one.
+        splits = null; pacing = null; pacingLine = null
         heightsJob?.cancel()
         val l = line
         if (l.size < 2) { elevation = null; return }
@@ -319,12 +326,18 @@ class RouteEditor(private val scope: CoroutineScope, val api: SettingsApi, val i
 
     /** Leaving with unsaved points: one tap more. True when it may go. */
     fun mayLeave(): Boolean {
-        if (!dirty || wp.size < 2 || leaveArmed) return true
+        if (!dirty || wp.size < 2 || leaveArmed) { left = dirty; return true }
         leaveArmed = true
         said = str(R.string.routes_this_route_isn_t_saved_tap)
         scope.launch { delay(4000); leaveArmed = false }
         return false
     }
+
+    /**
+     * Opened again (`route/<id>`): this editor still holds it. A new route only while it's a draft you
+     * didn't choose to leave: once saved, New route starts empty, or its Save would write over the first.
+     */
+    fun keeps(id: String): Boolean = !left && !missing && if (id == "new") this.id == "new" && savedId == null && dirty else this.id == id || savedId == id
 
     // ---- race pacing
     var splits by mutableStateOf<List<PaceSplit>?>(null)

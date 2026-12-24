@@ -103,6 +103,8 @@ class FaceModel(private val scope: CoroutineScope, private val api: SettingsApi,
     /** Which part the palette colours: a key of colours, or s0…s6 for the seconds hand. */
     var part by mutableStateOf("hands")
     private var leaveArmed = false
+    /** Left with its changes, after being asked: they don't come back. */
+    private var left = false
 
     fun load() = scope.launch {
         val r = api.call("faceStart", JSONObject().put("arg", arg).put("size", 200)).getOrElse { said = it.message ?: str(R.string.face_couldn_t_open_the_face); return@launch }
@@ -201,12 +203,18 @@ class FaceModel(private val scope: CoroutineScope, private val api: SettingsApi,
 
     /** Leaving with changes asks once. */
     fun mayLeave(): Boolean {
-        if (!dirty || d == null || leaveArmed) return true
+        if (!dirty || d == null || leaveArmed) { left = dirty; return true }
         leaveArmed = true
         said = str(R.string.face_this_face_has_changes_that_aren)
         scope.launch { delay(4000); leaveArmed = false }
         return false
     }
+
+    /**
+     * Opened again (`face/<arg>`): this design still holds it. A new face only while it's a draft you
+     * didn't choose to leave: once saved, Design a face starts a new one, or its Save would write over the first.
+     */
+    fun keeps(arg: String): Boolean = !left && if (this.arg == arg && arg in listOf("new", "copy")) savedId == null else this.arg == arg || savedId == arg
 }
 
 private fun hex(c: String): Color = runCatching { Color(android.graphics.Color.parseColor(c)) }.getOrDefault(Color.Black)
@@ -226,7 +234,7 @@ fun FaceBuilderScreen(m: FaceModel, back: () -> Unit, go: (String, String?) -> U
         Column(Modifier.fillMaxSize().padding(top = top + 60.dp)) {
             // The watch stays in view while the controls scroll under it.
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                FilledTonalIconButton(onClick = back) { Icon(Glyphs["chevron"], stringResource(R.string.common_back), Modifier.size(20.dp).graphicsLayer { scaleX = -1f }) }
+                FilledTonalIconButton(onClick = { if (m.mayLeave()) back() }) { Icon(Glyphs["chevron"], stringResource(R.string.common_back), Modifier.size(20.dp).graphicsLayer { scaleX = -1f }) }
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
                     Text(stringResource(R.string.face_face_builder), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
                     Text(stringResource(R.string.face_a_watch_face_for_your_suunto), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)

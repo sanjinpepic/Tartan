@@ -179,7 +179,7 @@ fun WatchGroup(m: WatchGroupModel, go: (String) -> Unit, sources: SourcesModel? 
             if (f.drink) Segmented(listOf(10, 15, 20).map { stringResource(R.string.common_min, it) }, listOf(10, 15, 20).indexOf(f.drinkMin).coerceAtLeast(0), { k -> m.setFuel(JSONObject().put("drinkMin", listOf(10, 15, 20)[k])) })
             SwitchRow(stringResource(R.string.settings_gel_reminders), if (f.gel) stringResource(R.string.settings_a_gel_every_minutes, f.gelMin) else stringResource(R.string.settings_off_no_gel_reminders), f.gel) { m.setFuel(JSONObject().put("gel", it)) }
             if (f.gel) Segmented(listOf(30, 40, 45).map { stringResource(R.string.common_min, it) }, listOf(30, 40, 45).indexOf(f.gelMin).coerceAtLeast(0), { k -> m.setFuel(JSONObject().put("gelMin", listOf(30, 40, 45)[k])) })
-            Text(stringResource(R.string.settings_changes_reach_the_watch_the_next), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            Text(stringResource(if (garmin) R.string.settings_changes_go_to_your_garmin_by else R.string.settings_changes_reach_the_watch_the_next), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
         }
     }
     if (!garmin) m.week?.let { w ->

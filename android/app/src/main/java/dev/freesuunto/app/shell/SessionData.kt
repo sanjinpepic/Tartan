@@ -96,6 +96,8 @@ interface SessionActions {
     fun openWorkout(id: String)
     fun chat(conversation: String?, prefill: String?)
     fun go(hash: String)
+    /** The sessions on the watch now ("date:kind"). */
+    val onWatch: Set<String> get() = emptySet()
 }
 
 /**

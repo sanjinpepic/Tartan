@@ -1,5 +1,6 @@
 package dev.freesuunto.app.shell
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.res.stringResource
 import dev.freesuunto.app.R
 import android.Manifest
@@ -104,6 +105,8 @@ private val CARD = RoundedCornerShape(28.dp)
 /** What the routes screens ask of the app. */
 interface RoutesActions {
     fun go(hash: String)
+    /** A word that stays up while the screen changes ("Imported …"). */
+    fun say(text: String) {}
 }
 
 /** A line fitted into the canvas with a margin, north up (Web Mercator), as on the web's route thumbnails. */
@@ -151,8 +154,9 @@ fun RoutesScreen(m: RoutesModel, actions: RoutesActions, navSpace: Boolean = tru
         if (u == null) return@rememberLauncherForActivityResult
         scope.launch {
             val name = context.contentResolver.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "route.gpx"
-            val text = runCatching { context.contentResolver.openInputStream(u)?.use { it.bufferedReader().readText() } }.getOrNull() ?: return@launch
-            m.import(name, text)?.let { actions.go("route/$it") }
+            val text = runCatching { context.contentResolver.openInputStream(u)?.use { it.bufferedReader().readText() } }.getOrNull() ?: run { m.said = str(R.string.routes_couldnt_read_that_file); return@launch }
+            // The new route opens in the editor; how it went goes along with it.
+            m.import(name, text)?.let { id -> m.said?.let { actions.say(it) }; m.said = null; actions.go("route/$id") }
         }
     }
     Box(Modifier.fillMaxSize().background(cs.surface)) {
@@ -179,6 +183,7 @@ fun RoutesScreen(m: RoutesModel, actions: RoutesActions, navSpace: Boolean = tru
             }
             val list = m.routes
             when {
+                list == null && m.failed -> CouldntRead(stringResource(R.string.page_couldnt_load)) { m.ensure() }
                 list == null -> Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
                 list.isEmpty() -> Column(Modifier.fillMaxWidth().reveal(i++).clip(CARD).background(cs.surfaceContainer).padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.routes_no_routes_yet), style = MaterialTheme.typography.titleLarge)
@@ -208,6 +213,7 @@ fun RoutesScreen(m: RoutesModel, actions: RoutesActions, navSpace: Boolean = tru
             }
             TextButton(onClick = { pick.launch(arrayOf("*/*")) }) { Icon(Glyphs["file"], null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.routes_import_a_gpx_file)) }
         }
+        Said(m.said, { m.said = null }, Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + if (navSpace) 88.dp else 8.dp))
     }
 }
 
@@ -268,6 +274,7 @@ fun RouteEditorScreen(e: RouteEditor, back: () -> Unit, navSpace: Boolean = true
     var offline by remember { mutableStateOf(false) }
     var pacing by remember { mutableStateOf(false) }
     val home = remember { mutableStateOf<LngLat?>(null) }
+    LaunchedEffect(Unit) { routePrefs(context).getString("mode", null)?.let { e.mode = it } }
     LaunchedEffect(Unit) { e.load(); e.api.get("/api/routes")?.let { runCatching { parseRoutes(it).second }.getOrNull() }?.let { home.value = it } }
 
     val mapView = remember {
@@ -299,19 +306,23 @@ fun RouteEditorScreen(e: RouteEditor, back: () -> Unit, navSpace: Boolean = true
             mm.uiSettings.isLogoEnabled = false
             mm.setStyle(Style.Builder().fromJson(json)) { s ->
                 val ink = hex(cs.primary); val paper = hex(cs.surfaceContainerLowest)
-                s.addSource(GeoJsonSource("loops")); s.addSource(GeoJsonSource("route")); s.addSource(GeoJsonSource("km")); s.addSource(GeoJsonSource("wp")); s.addSource(GeoJsonSource("me"))
+                s.addSource(GeoJsonSource("loops")); s.addSource(GeoJsonSource("loop-far")); s.addSource(GeoJsonSource("route")); s.addSource(GeoJsonSource("km")); s.addSource(GeoJsonSource("wp")); s.addSource(GeoJsonSource("me"))
                 s.addLayer(LineLayer("loop-options", "loops").withProperties(PropertyFactory.lineColor(Expression.get("colour")), PropertyFactory.lineWidth(4f), PropertyFactory.lineOpacity(0.8f), PropertyFactory.lineCap(Property.LINE_CAP_ROUND), PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)))
                 s.addLayer(LineLayer("route-casing", "route").withProperties(PropertyFactory.lineColor(paper), PropertyFactory.lineWidth(9f), PropertyFactory.lineCap(Property.LINE_CAP_ROUND), PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)))
                 s.addLayer(LineLayer("route-line", "route").withProperties(PropertyFactory.lineColor(ink), PropertyFactory.lineWidth(4.5f), PropertyFactory.lineCap(Property.LINE_CAP_ROUND), PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)).withFilter(Expression.not(Expression.get("pending"))))
                 s.addLayer(LineLayer("route-pending", "route").withProperties(PropertyFactory.lineColor(ink), PropertyFactory.lineWidth(4.5f), PropertyFactory.lineDasharray(arrayOf(1f, 1.5f))).withFilter(Expression.get("pending")))
                 s.addLayer(CircleLayer("km-dot", "km").withProperties(PropertyFactory.circleRadius(8f), PropertyFactory.circleColor(paper), PropertyFactory.circleStrokeColor(ink), PropertyFactory.circleStrokeWidth(1.5f)))
-                if (runCatching { JSONGlyphs(json) }.getOrDefault(false)) s.addLayer(SymbolLayer("km-text", "km").withProperties(PropertyFactory.textField(Expression.get("label")), PropertyFactory.textSize(10f), PropertyFactory.textFont(arrayOf(str(R.string.routes_noto_sans_bold))), PropertyFactory.textAllowOverlap(true), PropertyFactory.textColor(ink)))
+                val glyphs = runCatching { JSONGlyphs(json) }.getOrDefault(false)
+                if (glyphs) s.addLayer(SymbolLayer("km-text", "km").withProperties(PropertyFactory.textField(Expression.get("label")), PropertyFactory.textSize(10f), PropertyFactory.textFont(arrayOf(str(R.string.routes_noto_sans_bold))), PropertyFactory.textAllowOverlap(true), PropertyFactory.textColor(ink)))
                 s.addLayer(CircleLayer("me-dot", "me").withProperties(PropertyFactory.circleRadius(8f), PropertyFactory.circleColor("#2A78D6"), PropertyFactory.circleStrokeColor("#FFFFFF"), PropertyFactory.circleStrokeWidth(3f)))
                 s.addLayer(CircleLayer("wp-dot", "wp").withProperties(
                     PropertyFactory.circleRadius(Expression.match(Expression.get("role"), Expression.literal(7f), Expression.stop("start", 9f), Expression.stop("end", 9f))),
                     PropertyFactory.circleColor(Expression.match(Expression.get("role"), Expression.literal(paper), Expression.stop("end", ink))),
                     PropertyFactory.circleStrokeColor(ink), PropertyFactory.circleStrokeWidth(2.5f),
                 ))
+                // A, B, C on the loops too: told apart by letter, not only by colour.
+                s.addLayer(CircleLayer("loop-dot", "loop-far").withProperties(PropertyFactory.circleRadius(12f), PropertyFactory.circleColor(Expression.get("colour")), PropertyFactory.circleStrokeColor(paper), PropertyFactory.circleStrokeWidth(2f)))
+                if (glyphs) s.addLayer(SymbolLayer("loop-letter", "loop-far").withProperties(PropertyFactory.textField(Expression.get("label")), PropertyFactory.textSize(13f), PropertyFactory.textFont(arrayOf(str(R.string.routes_noto_sans_bold))), PropertyFactory.textAllowOverlap(true), PropertyFactory.textColor(paper)))
                 style = s
                 // Where it opens: the route, else the last view's place (home), else here.
                 val start = e.fitTo ?: emptyList()
@@ -385,11 +396,13 @@ fun RouteEditorScreen(e: RouteEditor, back: () -> Unit, navSpace: Boolean = true
         s.getSourceAs<GeoJsonSource>("wp")?.setGeoJson(FeatureCollection.fromFeatures(e.wp.mapIndexed { k, q -> Feature.fromGeometry(pt(q)).also { it.addNumberProperty("i", k); it.addStringProperty("role", role(k, e.wp.size)) } }))
         val colours = listOf(hex(cs.primary), hex(data.pace), hex(data.good))
         s.getSourceAs<GeoJsonSource>("loops")?.setGeoJson(FeatureCollection.fromFeatures(e.loops.mapIndexed { k, l -> Feature.fromGeometry(LineString.fromLngLats(lineOf(l.legs.map { Seg("paths", it) }).map(::pt))).also { it.addStringProperty("colour", colours[k % 3]) } }))
+        // Each letter at the loop's far turning point, where the lines are furthest apart.
+        s.getSourceAs<GeoJsonSource>("loop-far")?.setGeoJson(FeatureCollection.fromFeatures(e.loops.mapIndexedNotNull { k, l -> l.waypoints.getOrNull(l.waypoints.size / 2)?.let { far -> Feature.fromGeometry(pt(far)).also { it.addStringProperty("colour", colours[k % 3]); it.addStringProperty("label", letter(k)) } } }))
         s.getSourceAs<GeoJsonSource>("me")?.setGeoJson(FeatureCollection.fromFeatures(listOfNotNull(here?.let { Feature.fromGeometry(pt(it)) })))
     }
     // A new route opens where you are, once; loops asked for (#route/new/loop-10) start from there.
     var centred by remember { mutableStateOf(e.id != "new") }
-    var looped by remember { mutableStateOf(e.wantLoop == 0) }
+    var looped by remember { mutableStateOf(e.wantLoop == 0 || e.wp.isNotEmpty()) }
     LaunchedEffect(here, map) {
         val mm = map ?: return@LaunchedEffect
         if (here != null && !centred) { centred = true; mm.moveCamera(CameraUpdateFactory.newLatLngZoom(ll(here), maxOf(mm.cameraPosition.zoom, 14.5))) }
@@ -418,12 +431,14 @@ fun RouteEditorScreen(e: RouteEditor, back: () -> Unit, navSpace: Boolean = true
                 }
                 FilledTonalIconButton(onClick = { (here ?: home.value)?.let { map?.animateCamera(CameraUpdateFactory.newLatLngZoom(ll(it), maxOf(map?.cameraPosition?.zoom ?: 14.5, 14.5))) } ?: run { e.said = str(R.string.routes_couldn_t_find_where_you_are) } }) { Icon(Glyphs["locate"], stringResource(R.string.routes_where_am_i)) }
             }
-            Segmented(listOf(stringResource(R.string.routes_follow_paths), stringResource(R.string.routes_straight)), if (e.mode == "straight") 1 else 0, { e.mode = if (it == 1) "straight" else "paths" }, Modifier.align(Alignment.CenterHorizontally))
+            Segmented(listOf(stringResource(R.string.routes_follow_paths), stringResource(R.string.routes_straight)), if (e.mode == "straight") 1 else 0, { e.mode = if (it == 1) "straight" else "paths"; routePrefs(context).edit().putString("mode", e.mode).apply() }, Modifier.align(Alignment.CenterHorizontally))
         }
         // At the bottom: loops, what's happening, the numbers, the profile, tools and actions.
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = bottomInset + if (navSpace) 92.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            LoopBar(e, here, map)
+            if (e.loaded && !e.missing) LoopBar(e, here, map)
             (e.status ?: when {
+                // A saved route on its way: no hints for a new one meanwhile.
+                !e.loaded || e.missing -> null
                 e.wp.isEmpty() -> if (here != null) stringResource(R.string.routes_tap_the_map_where_you_start) else stringResource(R.string.routes_tap_the_map_where_you_start_2)
                 e.wp.size == 1 -> stringResource(R.string.routes_tap_where_you_re_heading)
                 e.pending.isNotEmpty() -> stringResource(R.string.routes_finding_the_way)
@@ -443,7 +458,7 @@ fun RouteEditorScreen(e: RouteEditor, back: () -> Unit, navSpace: Boolean = true
                     Tool("loop", stringResource(R.string.routes_to_start), e.wp.size >= 2) { e.toStart() }
                     Tool("outback", stringResource(R.string.routes_out_back), e.wp.size >= 2) { e.outAndBack() }
                     Tool("reverse", stringResource(R.string.routes_reverse), e.wp.size >= 2) { e.reverse() }
-                    Tool("clock", stringResource(R.string.routes_race_pace), e.wp.size >= 2) { pacing = true }
+                    Tool("clock", stringResource(R.string.routes_race_pace), e.wp.size >= 2 && e.pending.isEmpty()) { pacing = true }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { e.save() }, enabled = e.wp.size >= 2 && e.busy == null, shapes = ButtonDefaults.shapes()) { Text(if (e.busy == "save") stringResource(R.string.common_saving) else stringResource(R.string.common_save)) }
@@ -452,10 +467,17 @@ fun RouteEditorScreen(e: RouteEditor, back: () -> Unit, navSpace: Boolean = true
                 }
             }
         }
+        if (e.missing) Column(Modifier.align(Alignment.Center).padding(24.dp).fillMaxWidth().clip(CARD).background(cs.surfaceContainer).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(stringResource(R.string.routes_isnt_here_any_more), style = MaterialTheme.typography.titleLarge)
+            FilledTonalButton(onClick = back) { Text(stringResource(R.string.routes_back_to_routes)) }
+        }
         Said(e.said, { e.said = null }, Modifier.align(Alignment.Center))
     }
     if (pacing) PacingSheet(e) { pacing = false }
 }
+
+/** What the editor remembers between routes: follow paths or straight, and the race pacing's target time. */
+private fun routePrefs(c: Context) = c.getSharedPreferences("tartan.routes", Context.MODE_PRIVATE)
 
 private fun role(k: Int, n: Int) = if (k == 0) "start" else if (k == n - 1) "end" else "mid"
 
@@ -521,7 +543,8 @@ private fun Tool(icon: String, label: String, enabled: Boolean, onClick: () -> U
 @Composable
 private fun Profile(line: List<LngLat>, h: List<Double>) {
     val cs = MaterialTheme.colorScheme
-    Box(Modifier.fillMaxWidth().height(56.dp)) {
+    val said = stringResource(R.string.routes_heights_from_to, Math.round(h.min()), Math.round(h.max()))
+    Box(Modifier.fillMaxWidth().height(56.dp).clearAndSetSemantics { contentDescription = said }) {
         Canvas(Modifier.fillMaxSize()) {
             val d = DoubleArray(line.size).also { for (i in 1 until line.size) it[i] = it[i - 1] + metres(line[i - 1], line[i]) }
             val lo = h.min(); val hi = maxOf(h.max(), lo + 20)
@@ -539,6 +562,7 @@ private fun Profile(line: List<LngLat>, h: List<Double>) {
 }
 
 private val LETTERS = listOf("A", "B", "C")
+private fun letter(k: Int) = LETTERS.getOrElse(k) { "${k + 1}" }
 private val COMPASS = listOf("north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west")
 private fun heading(deg: Double) = COMPASS[Math.floorMod(Math.round(((deg % 360) + 360) % 360 / 45).toInt(), 8)]
 
@@ -558,7 +582,7 @@ private fun LoopBar(e: RouteEditor, here: LngLat?, map: MapLibreMap?) {
             }
             e.loops.forEachIndexed { k, l ->
                 Row(Modifier.fillMaxWidth().press(scale = 0.98f, onClick = { e.pickLoop(l) }).clip(RoundedCornerShape(14.dp)).background(cs.surfaceContainerHigh).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(28.dp).clip(CircleShape).background(colours[k % 3]), contentAlignment = Alignment.Center) { Text(LETTERS.getOrElse(k) { "${k + 1}" }, color = Color.White, style = MaterialTheme.typography.labelLarge) }
+                    Box(Modifier.size(28.dp).clip(CircleShape).background(colours[k % 3]), contentAlignment = Alignment.Center) { Text(letter(k), color = Color.White, style = MaterialTheme.typography.labelLarge) }
                     Text(stringResource(R.string.routes_km_heading, String.format(java.util.Locale.getDefault(), "%.1f", l.km), heading(l.bearing)), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 10.dp))
                 }
             }
@@ -568,10 +592,14 @@ private fun LoopBar(e: RouteEditor, here: LngLat?, map: MapLibreMap?) {
                 (listOf(5, 10, 15, 21) + listOfNotNull(e.wantLoop.takeIf { it > 0 })).distinct().sorted().forEach { k ->
                     Text(
                         if (e.finding == k) stringResource(R.string.routes_finding) else stringResource(R.string.common_n_km, k), style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.press(scale = 0.94f, onClick = {
-                            val start = here ?: map?.cameraPosition?.target?.let { it.longitude to it.latitude } ?: return@press
-                            e.findLoops(k, start)
-                        }).clip(RoundedCornerShape(14.dp)).background(cs.secondaryContainer).padding(horizontal = 14.dp, vertical = 8.dp),
+                        color = if (e.finding == null || e.finding == k) cs.onSurface else cs.onSurface.copy(alpha = 0.38f),
+                        // One search at a time.
+                        modifier = Modifier.let { m ->
+                            if (e.finding != null) m else m.press(scale = 0.94f, onClick = {
+                                val start = here ?: map?.cameraPosition?.target?.let { it.longitude to it.latitude } ?: return@press
+                                e.findLoops(k, start)
+                            })
+                        }.clip(RoundedCornerShape(14.dp)).background(cs.secondaryContainer).padding(horizontal = 14.dp, vertical = 8.dp),
                     )
                 }
             }
@@ -583,7 +611,8 @@ private fun LoopBar(e: RouteEditor, here: LngLat?, map: MapLibreMap?) {
 @Composable
 private fun PacingSheet(e: RouteEditor, onClose: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    var time by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    var time by remember { mutableStateOf(routePrefs(context).getString("target", null) ?: "") }
     Sheet(onClose) { close ->
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -594,9 +623,14 @@ private fun PacingSheet(e: RouteEditor, onClose: () -> Unit) {
                 FilledTonalIconButton(onClick = close) { Icon(Glyphs["close"], stringResource(R.string.common_close)) }
             }
             Field(stringResource(R.string.common_target_time), time, { time = it }, placeholder = "e.g. 1:45:00 or 48:30")
-            Button(onClick = { e.pace(time) }, enabled = time.isNotBlank() && e.busy == null) { Text(stringResource(R.string.routes_work_it_out)) }
+            Button(onClick = { routePrefs(context).edit().putString("target", time.trim()).apply(); e.pace(time) }, enabled = time.isNotBlank() && e.busy == null) { Text(stringResource(R.string.routes_work_it_out)) }
             e.splits?.let { sp ->
                 Text(if (e.elevation?.size == e.line.size) stringResource(R.string.routes_even_effort_slower_up_the_climbs) else stringResource(R.string.routes_no_heights_for_this_course_yet), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
+                    listOf("km" to 0.7f, stringResource(R.string.workout_pace) to 1.2f, stringResource(R.string.common_time) to 1f, stringResource(R.string.common_climb) to 0.9f).forEachIndexed { k, (t, w) ->
+                        Text(t, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, textAlign = if (k == 0) androidx.compose.ui.text.style.TextAlign.Start else androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.weight(w))
+                    }
+                }
                 sp.forEachIndexed { k, s ->
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(if (k % 2 == 0) cs.surfaceContainer else Color.Transparent).padding(horizontal = 10.dp, vertical = 8.dp)) {
                         Text(if (s.metres < 1000) "${s.km - 1}–${String.format(java.util.Locale.getDefault(), "%.1f", s.km - 1 + s.metres / 1000)}" else "${s.km}", modifier = Modifier.weight(0.7f))

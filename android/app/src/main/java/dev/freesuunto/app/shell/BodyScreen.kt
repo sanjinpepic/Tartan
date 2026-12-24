@@ -316,7 +316,7 @@ private fun Vitals(m: BodyModel, modifier: Modifier) {
                     val shape = RoundedCornerShape(if (r == 0 && c == 0) big else small, if (r == 0 && c == 1) big else small, if (r == 1 && c == 1) big else small, if (r == 1 && c == 0) big else small)
                     Column(Modifier.weight(1f).fillMaxHeight().clip(shape).background(cs.surfaceContainerHigh).padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Glyphs[t.icon], null, Modifier.size(16.dp), tint = t.tone ?: cs.onSurfaceVariant)
+                            Icon(Glyphs[t.icon], null, Modifier.size(16.dp), tint = cs.onSurfaceVariant)
                             Text(t.label, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp))
                         }
                         Text(
@@ -358,7 +358,7 @@ private fun Sparkline(hr: List<Double?>) {
         drawLine(cs.outlineVariant, Offset(size.width / 2, 0f), Offset(size.width / 2, size.height), 1.dp.toPx())
         val p = Path()
         hr.forEachIndexed { i, v -> if (v != null) { if (i > 0 && hr[i - 1] != null) p.lineTo(x(i), y(v)) else p.moveTo(x(i), y(v)) } }
-        drawPath(p, cs.error, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(p, cs.primary, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
 

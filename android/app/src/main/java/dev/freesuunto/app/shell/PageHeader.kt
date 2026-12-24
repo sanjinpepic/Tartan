@@ -2,6 +2,8 @@ package dev.freesuunto.app.shell
 
 import androidx.compose.ui.res.stringResource
 import dev.freesuunto.app.R
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -9,12 +11,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -48,5 +53,16 @@ fun PageHeader(
             }
             trailing?.invoke(this)
         }
+    }
+}
+
+/** What a page shows that couldn't be read (nothing kept from last time either): said plainly, with Try again. */
+@Composable
+fun CouldntRead(title: String, line: String? = null, again: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(cs.surfaceContainer).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(title, style = MaterialTheme.typography.titleLarge)
+        line?.let { Text(it, color = cs.onSurfaceVariant) }
+        FilledTonalButton(onClick = again) { Text(stringResource(R.string.common_try_again)) }
     }
 }

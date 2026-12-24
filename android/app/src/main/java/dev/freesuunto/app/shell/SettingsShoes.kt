@@ -164,7 +164,7 @@ fun ShoesCard(m: ShoesModel, modifier: Modifier) {
     var editing by remember { mutableStateOf<String?>(null) }
     SetCard(
         stringResource(R.string.common_shoes), "run",
-        if (list.isNotEmpty()) null
+        if (list.isNotEmpty()) stringResource(R.string.settings_a_run_counts_to_the_pair)
         else if (m.stravaOn) stringResource(R.string.settings_pairs_you_have_on_strava_come)
         else stringResource(R.string.settings_most_last_500_to_800_km),
         modifier,

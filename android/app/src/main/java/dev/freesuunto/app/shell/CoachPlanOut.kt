@@ -117,7 +117,7 @@ fun WatchLine(actions: CoachActions, today: String, modifier: Modifier = Modifie
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun PlanWatchCard(api: SettingsApi, modifier: Modifier) {
+fun PlanWatchCard(api: SettingsApi, modifier: Modifier, garmin: Boolean = false) {
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -140,7 +140,8 @@ fun PlanWatchCard(api: SettingsApi, modifier: Modifier) {
     val hc = out?.optJSONObject("hc")
     SetCard(stringResource(R.string.coach_plan_on_your_watch), "watch", null, modifier) {
         val choices = listOfNotNull(
-            Choice("suunto", "Suunto", stringResource(R.string.coach_over_bluetooth_as_guided_workouts)),
+            // The watch's own way: a Garmin's is its Tartan app (GarminLink), which gets the plan by itself.
+            if (garmin) Choice("suunto", "Garmin", stringResource(R.string.coach_tartan_s_watch_app_by_itself)) else Choice("suunto", "Suunto", stringResource(R.string.coach_over_bluetooth_as_guided_workouts)),
             Choice("intervals", stringResource(R.string.coach_garmin_and_others), stringResource(R.string.coach_through_intervals_icu_which_passes_it)),
             Choice("hc", stringResource(R.string.coach_samsung_pixel_and_others), stringResource(R.string.coach_as_planned_workouts_in_health_connect)).takeIf { hc?.optString("status") == "available" || dest == "hc" },
             Choice("files", stringResource(R.string.coach_any_watch), stringResource(R.string.coach_the_week_as_fit_files_to)),

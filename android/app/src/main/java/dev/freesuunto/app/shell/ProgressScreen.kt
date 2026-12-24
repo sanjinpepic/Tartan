@@ -1,5 +1,6 @@
 package dev.freesuunto.app.shell
 
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.res.stringResource
 import dev.freesuunto.app.R
 import androidx.compose.animation.AnimatedContent
@@ -119,10 +120,10 @@ fun ProgressScreen(m: ProgressModel, actions: ProgressActions, navSpace: Boolean
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (r == 7) {
                         val w = m.weeks[wk]
-                        if (w == null) Loading() else WeekView(w, actions, onStep = { to, fwd -> forward = fwd; m.weekOf = to })
+                        if (w == null) (if ("week $wk" in m.failed) CouldntRead(stringResource(R.string.page_couldnt_load), again = m::ensure) else Loading()) else WeekView(w, actions, onStep = { to, fwd -> forward = fwd; m.weekOf = to })
                     } else {
                         val d = m.dash[r]
-                        if (d == null) Loading() else RangeView(r, d, m.shape[r], m.dayLoads[r], m.durability[r], m.anxious[r], actions)
+                        if (d == null) (if ("range $r" in m.failed) CouldntRead(stringResource(R.string.page_couldnt_load), again = m::ensure) else Loading()) else RangeView(r, d, m.shape[r], m.dayLoads[r], m.durability[r], m.anxious[r], actions)
                     }
                     // This year or this plan, briefly, to look back on and share.
                     SeasonRow { seasonOpen = true }
@@ -216,7 +217,7 @@ private fun RangeView(range: Int, d: Dash, shape: List<ShapeLine>?, days: List<D
         d.changing.take(4).forEach { tk ->
             Row {
                 Box(Modifier.padding(top = 2.dp).size(28.dp).clip(CircleShape).background(if (tk.tone == "good") data.goodContainer else if (tk.tone == "watch") data.watchContainer else cs.secondaryContainer), contentAlignment = Alignment.Center) {
-                    Icon(Glyphs[if (tk.tone == "good") "check" else if (tk.tone == "watch") "spark" else "up"], null, Modifier.size(16.dp), tint = if (tk.tone == "good") data.good else if (tk.tone == "watch") data.watch else cs.onSecondaryContainer)
+                    Icon(Glyphs[if (tk.tone == "good") "check" else if (tk.tone == "watch") "warn" else "up"], null, Modifier.size(16.dp), tint = if (tk.tone == "good") data.good else if (tk.tone == "watch") data.watch else cs.onSecondaryContainer)
                 }
                 Spacer(Modifier.width(12.dp))
                 Column { Text(tk.title, style = MaterialTheme.typography.titleSmall); Text(tk.detail, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant) }
@@ -260,9 +261,7 @@ private fun RangeView(range: Int, d: Dash, shape: List<ShapeLine>?, days: List<D
     Card(Modifier.reveal(i++), stringResource(R.string.progress_intensity_mix), if (total > 0) stringResource(R.string.progress_easy_zones_1_2_across_workouts, Math.round((d.zones.take(2).sumOf { it.seconds }) / total * 100), d.zoneWorkouts) else stringResource(R.string.progress_needs_workouts_with_heart_rate)) {
         if (total > 0) {
             StackBar(d.zones.mapIndexed { k, z -> z.seconds to zones[k.coerceIn(0, 4)] })
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                d.zones.forEachIndexed { k, z -> Key(zones[k.coerceIn(0, 4)], str(R.string.progress_zone_key, z.zone, z.name, if (z.seconds < 60) str(R.string.progress_under_1_min) else duration(z.seconds / 60))) }
-            }
+            ZoneKeys(d.zones)
         } else Text(stringResource(R.string.progress_no_heart_rate_time_series_in), color = cs.onSurfaceVariant)
     }
     // Easy-run efficiency.
@@ -277,7 +276,7 @@ private fun RangeView(range: Int, d: Dash, shape: List<ShapeLine>?, days: List<D
             if (steady.size >= 2) LineChart(steady.map { it.drift }, data.pace, stringResource(R.string.progress_drift_per_long_run), { k -> "${dateShort(steady[k].date)} · ${n1(steady[k].drift)}% · ${steady[k].held}" }, area = false, yLabel = { "${n1(it)}%" })
             u.runs.take(5).forEach { run ->
                 Row(Modifier.fillMaxWidth()) {
-                    Text(dateShort(run.date), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.width(64.dp), color = cs.onSurfaceVariant)
+                    Text(dateShort(run.date), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.widthIn(min = 64.dp).padding(end = 8.dp), color = cs.onSurfaceVariant)
                     Text(run.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                     Text("${n1(run.drift)}%", style = MaterialTheme.typography.titleSmall)
                 }
@@ -308,13 +307,23 @@ private fun RangeView(range: Int, d: Dash, shape: List<ShapeLine>?, days: List<D
     }
 }
 
+/** The zone bar's key: each zone's colour, name and time. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ZoneKeys(list: List<ZoneShare>) {
+    val zones = zoneColours()
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        list.forEachIndexed { k, z -> Key(zones[k.coerceIn(0, 4)], str(R.string.progress_zone_key, z.zone, z.name, zoneTime(z.seconds))) }
+    }
+}
+
 @Composable
 private fun Kpis(vararg kv: Pair<String, String>) {
     val cs = MaterialTheme.colorScheme
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         kv.forEach { (k, v) ->
-            Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).background(cs.surfaceContainerHigh).padding(horizontal = 14.dp, vertical = 10.dp)) {
-                Text(k, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, maxLines = 1)
+            Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(20.dp)).background(cs.surfaceContainerHigh).padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                Text(k, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, maxLines = 2)
                 Text(v, fontFamily = Condensed, fontWeight = FontWeight.SemiBold, fontSize = 26.sp, lineHeight = 28.sp)
             }
         }
@@ -431,7 +440,7 @@ private fun WeekView(w: WeekV, actions: ProgressActions, onStep: (String, Boolea
         val today = LocalDate.now().toString()
         ColumnChart(
             w.days.map { dayName(it.date) }, w.days.map { if (byKm) it.km else it.minutes }, data.pace,
-            headline = if (byKm) str(R.string.progress_km_this_week, n1(w.km)) else duration(w.minutes),
+            headline = if (byKm) str(if (w.current) R.string.progress_km_this_week else R.string.common_n_km, n1(w.km)) else duration(w.minutes),
             said = { k -> val d = w.days[k]; "${dayName(d.date)} ${dateShort(d.date)} · " + if (d.workouts > 0) "${plural(R.plurals.common_workouts, d.workouts, d.workouts)}, ${duration(d.minutes)}" else str(R.string.progress_rest) },
             highlight = if (w.current) w.days.indexOfFirst { it.date == today }.takeIf { it >= 0 } else null,
         )
@@ -461,6 +470,7 @@ private fun WeekView(w: WeekV, actions: ProgressActions, onStep: (String, Boolea
     Card(title = str(R.string.progress_intensity_and_sports), sub = if (total > 0) str(R.string.progress_easy_zones_1_2, Math.round(w.zones.take(2).sumOf { it.seconds } / total * 100)) else str(R.string.progress_no_heart_rate_this_week)) {
         if (total > 0) {
             StackBar(w.zones.mapIndexed { k, z -> z.seconds to zones[k.coerceIn(0, 4)] })
+            ZoneKeys(w.zones)
         }
         val names = mapOf("run" to str(R.string.progress_running), "ride" to str(R.string.progress_cycling), "swim" to str(R.string.progress_swimming), "walk" to str(R.string.progress_walking), "ski" to str(R.string.progress_skiing), "paddle" to str(R.string.progress_paddling), "other" to str(R.string.common_other))
         if (w.sports.isNotEmpty()) Kpis(*w.sports.take(3).map { (s, k, m) -> (names[s] ?: s) to (if (k > 0) str(R.string.common_n_km, n1(k)) else duration(m)) }.toTypedArray())

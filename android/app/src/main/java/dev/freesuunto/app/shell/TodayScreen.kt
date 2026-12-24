@@ -1,5 +1,6 @@
 package dev.freesuunto.app.shell
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import dev.freesuunto.app.R
@@ -69,7 +70,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalDate
-import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -95,11 +95,12 @@ private val CARD = RoundedCornerShape(28.dp)
 /**
  * Today, native: how you are right now. The same cards as the web Today (DESIGN.md) in the
  * same order when there's a plan (today's session, how you are, the week, the last workout, then
- * what's worth knowing), with the week as a wavy ring filling toward its target.
+ * what's worth knowing), with the week as a wavy ring filling toward its target. `failed`: Today
+ * couldn't be read, and how to try again.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun TodayScreen(today: Today?, refreshing: Boolean, actions: TodayActions, date: LocalDate = LocalDate.now(), navSpace: Boolean = true, onFolded: (Boolean) -> Unit = {}, onPull: (Float) -> Unit = {}, more: TodayModel? = null) {
+fun TodayScreen(today: Today?, refreshing: Boolean, actions: TodayActions, date: LocalDate = LocalDate.now(), navSpace: Boolean = true, onFolded: (Boolean) -> Unit = {}, onPull: (Float) -> Unit = {}, more: TodayModel? = null, failed: (() -> Unit)? = null) {
     val cs = MaterialTheme.colorScheme
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -138,7 +139,8 @@ fun TodayScreen(today: Today?, refreshing: Boolean, actions: TodayActions, date:
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Title(date, actions)
-                if (today == null) {
+                if (today == null && failed != null) CouldntRead(stringResource(R.string.page_today_couldnt_be_read), stringResource(R.string.page_app_may_be_starting), failed)
+                else if (today == null) {
                     Box(Modifier.fillMaxWidth().height(240.dp), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(64.dp)) }
                 } else {
                     var i = 0
@@ -216,7 +218,7 @@ fun TodayScreen(today: Today?, refreshing: Boolean, actions: TodayActions, date:
                     val inside = listOfNotNull(
                         stringResource(R.string.today_more_numbers),
                         if (!justIn && today.last != null) stringResource(R.string.today_more_last) else null,
-                        if (worth.isNotEmpty()) pluralStringResource(R.plurals.today_more_takeaways, worth.size, worth.size) else null,
+                        if (worth.isNotEmpty()) minOf(worth.size, WORTH_SHOWN).let { pluralStringResource(R.plurals.today_more_takeaways, it, it) } else null,
                         if (notes > 0) pluralStringResource(R.plurals.today_more_notes, notes, notes) else null,
                     )
                     MoreToday(moreOpen, inside.joinToString(stringResource(R.string.common_list_sep)), Modifier.reveal(i++)) { moreOpen = !moreOpen }
@@ -364,7 +366,8 @@ private val SCALE get() = listOf("tired" to str(R.string.today_tired), "building
 private fun ReadinessScale(state: String) {
     val cs = MaterialTheme.colorScheme
     // A scale you read, not buttons: a thin track with where you are filled, its name under it.
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    val said = stringResource(R.string.today_readiness_said, SCALE.firstOrNull { it.first == state }?.second ?: state)
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).clearAndSetSemantics { contentDescription = said }, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         SCALE.forEach { (k, label) ->
             val on = k == state
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -476,7 +479,7 @@ private fun DayBars(days: List<Day>, date: LocalDate, grow: Boolean) {
                 if (grow && h.value == 0f) kotlinx.coroutines.delay(200L + i * 40L)
                 h.animateTo(target, spec)
             }
-            Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.weight(1f).fillMaxHeight().clearAndSetSemantics { contentDescription = str(R.string.today_day_km, dayName(d.date), km1(d.km)) }, horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(cs.surfaceContainerHigh), contentAlignment = Alignment.BottomCenter) {
                     Box(
                         Modifier
@@ -497,11 +500,12 @@ private fun DayBars(days: List<Day>, date: LocalDate, grow: Boolean) {
 @Composable
 private fun LastCard(l: Last?, modifier: Modifier, actions: TodayActions, fresh: WorkoutModel? = null) {
     val cs = MaterialTheme.colorScheme
-    Card(modifier, l?.let { { if (it.justIn) actions.openRun(it.id) else actions.openActivity(it.id) } }) {
+    // Nothing yet: the card leads to where workouts come from.
+    Card(modifier, { if (l == null) actions.go("settings/sources") else if (l.justIn) actions.openRun(l.id) else actions.openActivity(l.id) }) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(if (l?.justIn == true) stringResource(R.string.today_just_in) else stringResource(R.string.today_last_workout), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                TextButton(onClick = { actions.go("activities") }) { Text(stringResource(R.string.today_all_activities)) }
+                if (l != null) TextButton(onClick = { actions.go("activities") }) { Text(stringResource(R.string.today_all_activities)) }
             }
             if (l == null) {
                 Text(stringResource(R.string.today_no_workouts_yet_connect_strava_or), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
@@ -516,11 +520,11 @@ private fun LastCard(l: Last?, modifier: Modifier, actions: TodayActions, fresh:
                     Text(l.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     // When, and the weather it was in: on the one line while it fits.
                     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                        Text(whenText(l.start), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                        Text(startedAt(l.startLocal, l.start)?.let { startShort(it) } ?: l.start, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
                         l.weather?.let { WeatherInline(it, MaterialTheme.typography.bodyMedium, cs.onSurfaceVariant, glyph = 15.dp) }
                     }
                 }
-                if (l.label.isNotEmpty()) {
+                if (l.label.isNotEmpty() && !l.trivial) {
                     Text(stringResource(R.string.today_effort, l.label), style = MaterialTheme.typography.labelLarge, color = cs.onSecondaryContainer, modifier = Modifier.clip(CircleShape).background(cs.secondaryContainer).padding(horizontal = 12.dp, vertical = 6.dp))
                 }
             }
@@ -536,7 +540,7 @@ private fun LastCard(l: Last?, modifier: Modifier, actions: TodayActions, fresh:
                 l.feeling?.let { Feeling(it) }
                 EasyBar(l.zones, l.easyCap)
             }
-            if (l.justIn) fresh?.finish?.let { FinishCard(it, fresh, Modifier, title = stringResource(R.string.common_against_the_plan), bare = true) }
+            if (l.justIn) fresh?.finish?.let { FinishCard(it, fresh, Modifier, bare = true) }
         }
     }
 }
@@ -556,10 +560,8 @@ private fun clock(min: Double): String {
     return if (h > 0) "$h:${m.toString().padStart(2, '0')}" else "$m:${(s % 60).toString().padStart(2, '0')}"
 }
 
-private fun whenText(start: String): String = runCatching {
-    val t = LocalDateTime.parse(start.take(19))
-    t.format(DateTimeFormatter.ofPattern("EEE d MMM · HH:mm", Locale.getDefault()))
-}.getOrDefault(start)
+/** How many takeaways Today shows (and says it has). */
+private const val WORTH_SHOWN = 4
 
 /** What's worth knowing: tiles, 2dp apart, 24dp corners at the group's ends and 6dp between. */
 @Composable
@@ -568,17 +570,17 @@ private fun Takeaways(list: List<Takeaway>, modifier: Modifier, actions: TodayAc
     val data = LocalData.current
     Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(stringResource(R.string.today_worth_knowing), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 8.dp))
-        list.take(4).forEachIndexed { i, t ->
+        list.take(WORTH_SHOWN).forEachIndexed { i, t ->
             val first = i == 0
-            val last = i == minOf(list.size, 4) - 1
+            val last = i == minOf(list.size, WORTH_SHOWN) - 1
             val shape = RoundedCornerShape(if (first) 24.dp else 6.dp, if (first) 24.dp else 6.dp, if (last) 24.dp else 6.dp, if (last) 24.dp else 6.dp)
             val (ink, fill, glyph) = when (t.tone) {
                 "good" -> Triple(data.good, data.goodContainer, "check")
-                "watch" -> Triple(data.watch, data.watchContainer, "spark")
+                "watch" -> Triple(data.watch, data.watchContainer, "warn")
                 else -> Triple(cs.onSecondaryContainer, cs.secondaryContainer, "up")
             }
             Row(Modifier.fillMaxWidth().let { m -> t.activity?.let { id -> m.press(scale = 0.98f, onClick = { actions.openActivity(id) }) } ?: m }.clip(shape).background(cs.surfaceContainer).padding(16.dp), verticalAlignment = Alignment.Top) {
-                Box(Modifier.size(36.dp).clip(CircleShape).background(fill), contentAlignment = Alignment.Center) { Icon(Glyphs[glyph], null, Modifier.size(20.dp), tint = ink) }
+                Box(Modifier.size(36.dp).clip(CircleShape).background(fill), contentAlignment = Alignment.Center) { Icon(Glyphs[glyph], stringResource(when (t.tone) { "good" -> R.string.today_tone_good; "watch" -> R.string.today_tone_watch; else -> R.string.today_tone_note }), Modifier.size(20.dp), tint = ink) }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f).widthIn(min = 0.dp)) {
                     Text(t.title, style = MaterialTheme.typography.titleSmall)
