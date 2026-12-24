@@ -45,6 +45,12 @@ export interface Takeaway {
   date?: string;
 }
 
+/** Heads-ups first, then the good news, then the notes: Today shows the first few. */
+export function headsUpFirst(list: Takeaway[]): Takeaway[] {
+  const order = { watch: 0, good: 1, info: 2 };
+  return list.sort((a, b) => order[a.tone] - order[b.tone]);
+}
+
 const TREND_TAKEAWAYS = new Set(["ramp", "efficiency", "intensity"]);
 
 /** Your targets (goals.json). Every field is optional. */
@@ -627,8 +633,8 @@ export class Analytics {
     const f = lp.form;
     const [state, title, advice] =
       history_days < 14 ? ["new", "Getting to know you", "Readiness needs about two weeks of workouts. Train as planned."]
-      : f < -30 ? ["tired", "Tired", `Rest today, or keep it to an easy 30 minutes below ${easyCap} bpm.`]
-      : f < -10 ? ["building", "Building fitness", `Normal training is fine. Keep easy runs truly easy, below ${easyCap} bpm.`]
+      : f < -30 ? ["tired", "Tired", `Rest today, or keep it to an easy 30 minutes, up to ${easyCap} bpm.`]
+      : f < -10 ? ["building", "Building fitness", `Normal training is fine. Keep easy runs truly easy, up to ${easyCap} bpm.`]
       : f <= 5 ? ["steady", "Balanced", "Good for any session, easy or hard."]
       : f <= 25 ? ["fresh", "Fresh", "A good day for a hard workout or a race."]
       : ["rested", "Well rested", "You've had a light stretch. A good time to build back up."];
@@ -779,7 +785,7 @@ export class Analytics {
         tone: easy >= 0.7 ? "good" : "watch",
         title: `${Math.round(easy * 100)}% easy, ${Math.round(hard * 100)}% hard over 4 weeks`,
         // Easy is zones 1–2, hard 4–5: say where the rest of the time went, not a guess.
-        detail: easy >= 0.7 ? "Close to the 80/20 split most endurance plans aim for." : `${hard >= 0.5 ? "Most of your time is in the hard zones (4–5)" : "Most of your time is in the middle zones"}. More truly easy running (below ${easyCeiling(prof)} bpm) usually pays off.`,
+        detail: easy >= 0.7 ? "Close to the 80/20 split most endurance plans aim for." : `${hard >= 0.5 ? "Most of your time is in the hard zones (4–5)" : "Most of your time is in the middle zones"}. More truly easy running (up to ${easyCeiling(prof)} bpm) usually pays off.`,
       });
     }
 
@@ -789,9 +795,8 @@ export class Analytics {
         out.push({ id: `pb-${b.name}`, tone: "good", title: `New best ${b.name}: ${fmtTime(b.time_s)}`, detail: `${b.pace_min_km ? `${b.pace_min_km} /km, ` : ""}set ${dayLabel(b.date)}.`, activity: b.activity, date: b.date });
       }
     }
-    const order = { watch: 0, good: 1, info: 2 };
     for (const t of out) t.horizon = TREND_TAKEAWAYS.has(t.id) ? "trend" : "now";
-    return out.sort((a, b) => order[a.tone] - order[b.tone]);
+    return headsUpFirst(out);
   }
 }
 

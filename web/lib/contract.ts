@@ -52,7 +52,7 @@ export interface EngineCalls {
   watchCancel: None;
   watchBrowse: { path?: string };
   watchSaveOne: { path: string };
-  /** The coming 7 days as guided workouts; with send, send them. */
+  /** The coming 7 days as guided workouts: how many are on the watch, and which (on: "date:kind"); with send, send them. */
   watchWeek: { send?: boolean };
   fuel: { set?: Partial<{ drink: boolean; drinkMin: number; gel: boolean; gelMin: number }> };
   // ---- The plan on other watches (lib/plan-out.ts): intervals.icu (Garmin…), Health Connect (Samsung, Pixel…), .fit files

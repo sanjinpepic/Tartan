@@ -6,7 +6,7 @@
  * each native part on or off, so the two can be compared on the same phone.
  */
 import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor/core";
-import { app, isNative, notify } from "../state.ts";
+import { app, isNative, log, notify, plainWatchError } from "../state.ts";
 import { allowReminders, syncSchedule, writableCalendars } from "./schedule.ts";
 import { saveFile } from "./files.ts";
 import { WEEKLY_OFF } from "./weekly.ts";
@@ -476,7 +476,7 @@ const RPC = {
     const { installFace } = await import("./face-install.ts");
     const { TARTAN_TRACK_DESIGN } = await import("../../src/watchface/tartan-face.ts");
     const d = a.builtin ? TARTAN_TRACK_DESIGN : await app.api.json<Parameters<typeof installFace>[0]>(`/api/faces/${encodeURIComponent(String(a.id))}`);
-    return installFace(d);
+    return toWatch("Face", () => installFace(d));
   },
   /** Tartan's faces on the watch now (each removable), and how many faces it has. */
   facesOnWatch: async () => {
@@ -497,7 +497,7 @@ const RPC = {
   faceRemove: async (a) => {
     const w = await import("../watch.ts");
     const { unmarkInstalled } = await import("./face-install.ts");
-    const removed = await w.removeFace(String(a.id), String(a.name));
+    const removed = await toWatch("Face", () => w.removeFace(String(a.id), String(a.name)));
     unmarkInstalled(String(a.id));
     return removed;
   },
@@ -619,20 +619,20 @@ const RPC = {
     void maybeOnboard(true);
     return true;
   },
-  /** The coming 7 days' sessions as guided workouts on the watch (lib/watch-workouts.ts): how many are on it; with `send`, send them. */
+  /** The coming 7 days' sessions as guided workouts on the watch (lib/watch-workouts.ts): how many are on it, and which (`on`: "date:kind"); with `send`, send them. */
   watchWeek: async (a) => {
     const w = await import("../watch.ts");
     const ww = await import("./watch-workouts.ts");
     // A Garmin gets the plan through Garmin Connect (garminPlan): nothing goes over Bluetooth to it.
-    if (w.readBrand().brand === "garmin") return { canBluetooth: false, wanted: 0, onWatch: 0 };
+    if (w.readBrand().brand === "garmin") return { canBluetooth: false, wanted: 0, onWatch: 0, on: [] };
     const v = await app.api.json<PlanView>("/api/plan");
-    if (!v.plan) return { canBluetooth: w.canBluetooth(), wanted: 0, onWatch: 0 };
+    if (!v.plan) return { canBluetooth: w.canBluetooth(), wanted: 0, onWatch: 0, on: [] };
     if (a.send) {
       const r = await ww.sendWeek(v);
       return { sent: true, line: r.added || r.removed ? `${r.added} on your watch${r.removed ? `, ${r.removed} old ${r.removed === 1 ? "one" : "ones"} off` : ""}. Start one from the sport mode's workout options.` : "Your watch already has the coming week." };
     }
     const { wanted, onWatch } = ww.comingWeek(v);
-    return { canBluetooth: w.canBluetooth(), wanted: wanted.length, onWatch: Math.min(onWatch.size, wanted.length) };
+    return { canBluetooth: w.canBluetooth(), wanted: wanted.length, onWatch: Math.min(onWatch.size, wanted.length), on: [...onWatch] };
   },
   /**
    * The coming week for other watches (lib/plan-out.ts): intervals.icu (it forwards to Garmin and
@@ -685,7 +685,7 @@ const RPC = {
     return makeLoops(a.start as [number, number], Number(a.km), async (x, y) => (await footpath(x, y)).line, { loop: footloop });
   },
   /** A route onto the watch over Bluetooth: its id there. */
-  routeToWatch: async (a) => (await import("../watch.ts")).sendRoute(a as Parameters<typeof import("../watch.ts").sendRoute>[0]),
+  routeToWatch: (a) => toWatch("Route", async () => (await import("../watch.ts")).sendRoute(a as Parameters<typeof import("../watch.ts").sendRoute>[0])),
   /** A saved route as a GPX file, through the share sheet (for the Suunto app). */
   routeGpx: async (a) => {
     const { toGpx } = await import("../../src/routes.ts");
@@ -702,12 +702,12 @@ const RPC = {
     return { target, ...r };
   },
   /** The race course onto the watch with a named split every km. */
-  courseToWatch: async (a) => (await import("../watch.ts")).sendRoute({ name: String(a.name), line: a.line as Array<[number, number]>, waypoints: [], named: a.marks as Array<{ point: [number, number]; name: string }> }),
+  courseToWatch: (a) => toWatch("Course", async () => (await import("../watch.ts")).sendRoute({ name: String(a.name), line: a.line as Array<[number, number]>, waypoints: [], named: a.marks as Array<{ point: [number, number]; name: string }> })),
   /** Even splits as a guided pacing workout on the watch. */
   splitsToWatch: async (a) => {
     const { pacingWorkout } = await import("../../src/race-pace.ts");
     const { putWorkout } = await import("../watch.ts");
-    await putWorkout(pacingWorkout(String(a.name).slice(0, 30), a.splits as Parameters<typeof pacingWorkout>[1]));
+    await toWatch("Pacing", () => putWorkout(pacingWorkout(String(a.name).slice(0, 30), a.splits as Parameters<typeof pacingWorkout>[1])));
     return true;
   },
   // ---------------------------------------------------------------- Record and Lift
@@ -791,6 +791,19 @@ const RPC = {
 
 /** What each call answers, read off the engine itself (see lib/contract.ts). */
 export type EngineResults = { [K in keyof typeof RPC]: Awaited<ReturnType<(typeof RPC)[K]>> };
+
+/** Something put on the watch or taken off it: a failure in plain words; what the watch said stays in the log. */
+async function toWatch<T>(what: string, fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    const msg = (e as Error).message;
+    const plain = plainWatchError(msg);
+    if (!plain || plain === msg) throw e;
+    log(`${what}: ${msg}`);
+    throw new Error(plain);
+  }
+}
 
 /** A recorded run to Strava (web/views/record.ts upload): what to say about it. */
 async function uploadRecording(id: string): Promise<string> {

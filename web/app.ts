@@ -4,7 +4,10 @@ import { transition } from "./lib/motion.ts";
 import { watchKeyboard } from "./lib/keyboard.ts";
 import { enhanceSelects } from "./lib/picker.ts";
 import { rubberBand } from "./lib/rubber.ts";
-import { listenForReminderTaps, syncSchedule } from "./lib/schedule.ts";
+import { syncSchedule } from "./lib/schedule.ts";
+import { followTaps } from "./lib/taps.ts";
+import { afterRunSoon } from "./lib/after-run.ts";
+import { onDataChanged } from "./lib/read-cache.ts";
 import { tick } from "./lib/haptics.ts";
 import { app, clearInfoNotice, deviceMode, hooks, isNative, log, notify } from "./state.ts";
 import { autoSync, finishStravaReturn, listenForStravaReturn, syncAllNow } from "./sync.ts";
@@ -176,8 +179,12 @@ Object.assign(webUi, { openActivity: (id: string) => openActivity(id), openPlanS
 hooks.refresh = () => {
   // New workouts can tick sessions off: their reminders go.
   void syncSchedule();
+  afterRunSoon();
   if (current === "today" || current === "you" || current === "activities" || current === "trends") void route();
 };
+
+// The note after a run (the iPhone; it does nothing in a browser), as in engine.ts.
+onDataChanged(() => afterRunSoon());
 
 /**
  * The sync board: the photo-finish timing board as a chip. One lane per source you have (Watch,
@@ -220,7 +227,7 @@ conn.onclick = () => {
     location.hash = "#settings/sources";
     return;
   }
-  openBoard(boardLanes().map((id) => ({ id, ...BOARD[id] })));
+  openBoard();
 };
 followBoard(showBoard);
 
@@ -309,13 +316,10 @@ void finishStravaReturn().finally(() => {
   void maybeOnboard();
   // Reminders and calendar events follow the plan (and the days passing).
   void syncSchedule();
+  // The note after a run: anything new since last time.
+  afterRunSoon(5000);
 });
-// A reminder opens Today; the nudge after a session syncs now (the workout is on the watch) and
-// opens the session: a strength session's log, or Today.
-void listenForReminderTaps((t) => {
-  location.hash = t.after && t.kind === "strength" && t.date ? `#lift/${t.date}` : "#today";
-  if (t.after) void autoSync(true, "open");
-});
+followTaps();
 // No Sync button: data comes in when the app opens, when you come back to it, and half-hourly.
 document.addEventListener("visibilitychange", () => {
   // Leaving the app: the widget gets the latest (a session ticked off, a morning check).

@@ -3,7 +3,8 @@ import { Capacitor } from "@capacitor/core";
 import { ServerBackend } from "./backend.ts";
 import type { Link } from "../src/link.ts";
 import { el, hhmm, icon } from "./lib/dom.ts";
-import { plainSyncError } from "./lib/lanes.ts";
+import { plainWatchError } from "./lib/lanes.ts";
+export { plainWatchError };
 import { keepReads } from "./lib/read-cache.ts";
 
 export const isNative = Capacitor.isNativePlatform();
@@ -193,20 +194,4 @@ export async function readNdjson(res: Response, onMsg: (m: Record<string, unknow
       if (line) onMsg(JSON.parse(line));
     }
   }
-}
-
-/**
- * A watch failure as someone back from a run reads it: what happened to the watch and what to
- * try. Null when the message isn't about the watch (those keep their own words).
- */
-export function plainWatchError(msg: string): string | null {
-  // The watch refused or the check before writing stopped: nothing was written.
-  if (/0x[0-9a-f]{2,}|kind \(\d\)|nothing was sent|doesn't match|describes \w+ differently|refusing to write|didn't (save|open|list|describe)|stopped the \w+ at|took the \w+ but/i.test(msg))
-    return "Your watch didn't take it. Nothing on the watch changed.";
-  if (/bluetooth|gatt|watch|device|connect|disconnect|timed? ?out|no answer|didn't answer|out of range|busy/i.test(msg)) {
-    const p = plainSyncError("watch", msg);
-    // Only a failure it recognises; anything else keeps its own (already plain) words.
-    return p.text === plainSyncError("watch", "").text ? null : `${p.text}${p.fix ? ` ${p.fix}` : ""}`;
-  }
-  return null;
 }

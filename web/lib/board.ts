@@ -57,6 +57,13 @@ export function boardModel(): LaneModel[] {
   });
 }
 
+/** The open sheet follows the lanes and the watch's connection, until it closes. */
+export function onBoard(f: () => void): () => void {
+  const lanes = onLanes(() => f());
+  const w = watch.onWatch(() => f());
+  return () => (lanes(), w());
+}
+
 /** Follow the board: `changed` runs whenever a lane changes, a source joins, and every minute ("5m" moves). */
 export function followBoard(changed: () => void): void {
   const lookAround = async () => {

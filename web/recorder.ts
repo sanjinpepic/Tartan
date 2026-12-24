@@ -5,7 +5,7 @@
  * almost nothing, and an unfinished run is offered again on the next start.
  */
 import { BleClient } from "@capacitor-community/bluetooth-le";
-import { registerPlugin } from "@capacitor/core";
+import { Capacitor, registerPlugin } from "@capacitor/core";
 import type { BackgroundGeolocationPlugin, Location } from "@capacitor-community/background-geolocation";
 import { speedNow, summarize, track, type RecordedPoint, type Recording, type RecordingSummary } from "../src/recording.ts";
 import { Guide, isStructured, type GuideProgress, type GuideView } from "../src/workout/guided.ts";
@@ -215,7 +215,7 @@ async function startGps(): Promise<void> {
       { backgroundTitle: "Recording your run", backgroundMessage: "Tartan keeps recording with the screen off. Tap to return.", requestPermissions: true, stale: false, distanceFilter: 0 },
       (loc?: Location, err?: { code?: string; message: string }) => {
         if (err) {
-          state.gpsError = err.code === "NOT_AUTHORIZED" ? "Location permission is off. Allow it for Tartan in Android settings." : err.message;
+          state.gpsError = err.code === "NOT_AUTHORIZED" ? `Location permission is off. Allow it for Tartan in ${Capacitor.getPlatform() === "ios" ? "the iPhone's Settings" : "Android's settings"}.` : err.message;
           return emit();
         }
         if (loc) onFix({ t: loc.time ?? Date.now(), lat: loc.latitude, lon: loc.longitude, alt: loc.altitude, acc: Math.round(loc.accuracy) });

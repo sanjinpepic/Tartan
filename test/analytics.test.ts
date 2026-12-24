@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NodeDisk } from "../src/disk-node.ts";
-import { Analytics, weekKey } from "../src/analytics.ts";
+import { Analytics, headsUpFirst, weekKey } from "../src/analytics.ts";
 import { Library, type ActivityRow } from "../src/library.ts";
 
 const DAY = 86400_000;
@@ -55,6 +55,12 @@ test("heart-rate zones from the single time series", async () => {
   const z = await an.zonesFor("strava:100");
   expect(z!.find((x) => x.zone === 3)!.seconds).toBe(600); // 150/190 = 79% of max
   expect(z!.reduce((n, x) => n + x.seconds, 0)).toBe(600);
+});
+
+test("heads-ups come first, whenever they were added: Today on the phones shows the first four", () => {
+  const t = (id: string, tone: "good" | "watch" | "info") => ({ id, tone, title: id, detail: "" });
+  const list = headsUpFirst([t("pb-1", "good"), t("pb-2", "good"), t("form", "info"), t("shoes-1", "watch"), t("niggle-knee", "watch")]);
+  expect(list.map((x) => x.id)).toEqual(["shoes-1", "niggle-knee", "pb-1", "pb-2", "form"]);
 });
 
 test("takeaways name the volume jump and the form", async () => {

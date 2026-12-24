@@ -37,7 +37,7 @@ import { withForecast, withWeather, WorkoutWeathers } from "./workout-weather.ts
 import { bodyTags, Habits } from "./habits.ts";
 import { proposeAhead } from "./day-swap.ts";
 import { nudgeFacts, nudgeLines } from "./nudge.ts";
-import type { Availability } from "./analytics.ts";
+import { headsUpFirst, type Availability } from "./analytics.ts";
 import type { ChatImage, Coach, CoachSettings } from "./coach.ts";
 import { mondayOf, Plans, today } from "./plan.ts";
 import type { LifeEvent } from "./life.ts";
@@ -332,6 +332,8 @@ export function createApi(o: ApiOptions): Api {
         for (const s of wornOut(all)) t.takeaways.push({ id: `shoes-${s.id}`, tone: "watch", title: `${s.name}: ${Math.round(s.km)} km`, detail: switchAdvice(s, all) });
         // The same place niggling again (run notes and morning checks): a pattern worth acting on.
         for (const p of nigglePattern(await checkins.niggles(21).catch(() => []))) t.takeaways.push({ id: `niggle-${p.area}`, tone: "watch", title: `Your ${p.name}: ${p.times} niggles in three weeks`, detail: `Noted after runs and in your morning checks. Keep runs easy and flat until it's quiet, and see a physio if it keeps coming back.` });
+        // These came after the sort: the phones show the first four, so heads-ups go first again.
+        headsUpFirst(t.takeaways);
         // A new milestone (src/milestones.ts), one card at a time, the most notable first.
         const moments = onToday((await milestones().catch(() => null))?.items ?? []);
         // Tartan's T in Today's header (src/today-mark.ts): the day as the mark takes it on.

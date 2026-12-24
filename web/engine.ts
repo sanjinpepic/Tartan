@@ -6,7 +6,8 @@
  */
 import { hooks, log, notify } from "./state.ts";
 import { autoSync, finishStravaReturn, listenForStravaReturn } from "./sync.ts";
-import { listenForReminderTaps, syncSchedule } from "./lib/schedule.ts";
+import { syncSchedule } from "./lib/schedule.ts";
+import { followTaps } from "./lib/taps.ts";
 import { afterRunSoon } from "./lib/after-run.ts";
 import { onDataChanged } from "./lib/read-cache.ts";
 import { updateWidget } from "./lib/widget.ts";
@@ -58,21 +59,7 @@ void finishStravaReturn().finally(() => {
   // The note after a run: anything new since last time (the first time, what's here is only noted).
   afterRunSoon(5000);
 });
-// A reminder opens Today; the nudge after a session syncs now and opens its strength log, or Today;
-// the note after a run opens that run, or Today when the coach asks how you feel now.
-void listenForReminderTaps((t) => {
-  if (t.key === "run" && t.activity && !t.ask) {
-    // Opened from the notification, the native screens may still be starting: try for a few seconds.
-    // The note points to the run's moments on the map: the sheet opens at them.
-    const id = t.activity;
-    let tries = 0;
-    const open = () => void (shellWorkout(id, "moments") || (++tries < 20 && setTimeout(open, 300)));
-    return open();
-  }
-  location.hash = t.after && t.kind === "strength" && t.date ? `#lift/${t.date}` : t.key === "review" ? "#coach" : "#today";
-  // After a session: bring it in. Sunday's review: it runs with the sync.
-  if (t.after || t.key === "review") void autoSync(true, "open");
-});
+followTaps();
 // Data comes in when the app opens, when you come back to it, and half-hourly.
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") void updateWidget();

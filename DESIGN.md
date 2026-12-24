@@ -11,16 +11,18 @@ colors:
   inverse-surface: "#362f2d"
   inverse-on: "#fbeeeb"
   inverse-primary: "#ffb4a5"
-  bg: "#fbf7f6"
-  surface-1: "#ffffff"
-  surface-2: "#f5eeec"
-  surface-3: "#efe6e3"
-  hairline: "#e9dfdc"
+  bg: "#fff8f6"
+  surface-1: "#fceae6"
+  surface-2: "#f1dfdb"
+  surface-3: "#e8d6d3"
+  hairline: "#ecd9d5"
   outline: "#d8c2be"
   ink: "#201a19"
   ink-2: "#534341"
   ink-3: "#7a6966"
   good: "#1d6b45"
+  sleep: "#4a5fa8"
+  oxygen: "#1f7a9e"
   good-container: "#d3f0dd"
   watch: "#7a4f00"
   watch-container: "#ffe4b8"
@@ -55,16 +57,18 @@ colors:
   inverse-surface-dark: "#ede0dd"
   inverse-on-dark: "#362f2d"
   inverse-primary-dark: "#a8321f"
-  bg-dark: "#161211"
-  surface-1-dark: "#1e1c1b"
-  surface-2-dark: "#272322"
-  surface-3-dark: "#322d2b"
-  hairline-dark: "#3a3331"
+  bg-dark: "#1a1110"
+  surface-1-dark: "#271d1c"
+  surface-2-dark: "#322826"
+  surface-3-dark: "#3d3230"
+  hairline-dark: "#3d3230"
   outline-dark: "#534341"
   ink-dark: "#ede0dd"
   ink-2-dark: "#d8c2be"
   ink-3-dark: "#a08c89"
   good-dark: "#7fd6a1"
+  sleep-dark: "#aab8ff"
+  oxygen-dark: "#7fcfee"
   good-container-dark: "#0f3d26"
   watch-dark: "#f3bd5c"
   watch-container-dark: "#4a3400"
@@ -703,6 +707,16 @@ Find my watch is one full-screen flow on both phones (Android `WatchFlow`, iPhon
 - **Logo** (`brand/logo.svg`, `brandMark()` in `web/lib/dom.ts`): a T in tartan whose crossbar's left arm is two track lanes bending down into the stem; the lanes widen as they turn, and the gaps between them run out of the bar's left edge. It sits beside the wordmark "Tartan" in the platform face, weight 750.
 - **App icon** (`brand/icon.svg`, `web/favicon.svg`, the Android adaptive icon): the same T in cream `#fdf3ee` at 72% of a solid tartan tile (corner radius 21.5%); on Android, 70% of the 72dp visible square, inside the 66dp safe circle.
 - No pattern behind the T: at launcher sizes a plaid fights the letter.
+
+## One Tartan on Android, iPhone and the web
+
+The three say the same things. The engine works out every number, state and coach's sentence; a screen only draws it. When a screen changes on one, it changes on all three, and Android's words (`strings.xml`) are the ones to copy.
+
+- **The same everywhere:** the tabs and their names, the order of a screen's cards, what a tap opens, the choices in a question, the words, the units and their rounding, what a colour means, when a card appears and when it goes. A start time is the workout's own local time (`start_local`), else the device's zone, never UTC.
+- **A failed read** says so ("Today couldn't be read") with Try again. It never spins for ever. **An action that can't be undone** asks for a second tap within a few seconds; what can be undone offers Undo. **Something put on the watch that fails** says it in plain words, and what the watch answered goes in the log.
+- **Words that name the device** follow it: "Android's settings", "the iPhone's Settings", "this page in the browser". Garmin words are never shown with a Suunto, nor the other way round.
+- **Different on purpose:** the bars' material and each platform's own controls and motion. Android takes the wallpaper's colours. The iPhone's tint in the dark is a lighter track red (`#e25a43`, white on it at large or heavy sizes) where Android and the web take `#ffb4a5`, because it sits on black. Android saves targets as you type, the iPhone and the web have a Save button. Phones fold the end of Today under "More today"; a big screen shows it all.
+- **Phones only:** share pictures, reminders and the note after a run, the lock screen, Find my watch, sample data. **Android only:** the wallpaper, Model Hub, Health Connect, home-screen widgets. **iPhone only:** Apple Health.
 
 ## Do's and Don'ts
 

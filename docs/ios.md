@@ -1,10 +1,11 @@
 # Tartan on iPhone
 
 The iPhone app is the same Tartan: the engine (TypeScript) runs in the app's web view, as on
-Android. **Step 1 (now):** the web app's screens in an iOS shell, with Bluetooth to the watch, GPS
-recording, notifications, files and sharing (Capacitor's iOS plugins). **Then:** native SwiftUI
-screens with iOS 26's Liquid Glass, one at a time, as the Android app went native (the tab bar
-and Today first; see Native iPhone screens below). It needs iOS 26 (iPhone 11 or newer).
+Android, and every screen is native SwiftUI with iOS 26's Liquid Glass (see Native iPhone screens
+below). Bluetooth to the watch, GPS recording, notifications, files and sharing go through
+Capacitor's iOS plugins. It needs iOS 26 (iPhone 11 or newer). One difference from Android to keep
+in mind: the hidden page here is the whole web app (`web/app.ts`), Android's is the engine alone
+(`web/engine.ts`). What the engine does at start or on new data has to be in both.
 
 ## Building it (no Mac needed)
 
@@ -18,8 +19,7 @@ run's artifact, "tartan-ipa" (a zip with the .ipa in it). From `main` it also go
 source: add `https://github.com/sanjinpepic/Tartan/releases/download/ios/sidestore.json` in
 SideStore (Sources → +) once, and it offers each new build.
 
-**Screenshots:** `.github/workflows/ios-screens.yml` (on each push that changes the app, or by
-hand) builds for the simulator and runs `scripts/ios-screens.sh`: Today (top, and More today),
+**Screenshots:** `.github/workflows/ios-screens.yml` (by hand only) builds for the simulator and runs `scripts/ios-screens.sh`: Today (top, and More today),
 a session's and a workout's sheet, Coach, the chat, Activities, Progress, Settings, Body, Record,
 Lift, Routes and the route editor, light and dark, with the sample
 data only. They're committed to
@@ -46,12 +46,11 @@ AltServer on your PC on the same Wi-Fi). Three such apps at a time.
 For friends, the Apple Developer Program ($99 a year) gives TestFlight instead: no 7-day limit,
 an invite link, up to 10,000 testers. It's also what the App Store needs.
 
-## What works on iPhone, step 1
+## What the iPhone doesn't have yet
 
-Everything the web app does, plus the watch over Bluetooth, GPS runs, reminders, the calendar,
-files and sharing, and Apple Health (read only: other apps' workouts, see below). Not yet: dictation, the home-screen
-widget, Live Activities (instead of Live Updates), Model Hub (Android only; the phone's own AI on
-iPhone would be Apple's Foundation Models, later).
+The home-screen widget, a week shared as a picture, and Model Hub (Android only; the phone's own AI
+on iPhone would be Apple's Foundation Models, later). Dictation is the keyboard's own. The rest is
+Android's, with Apple Health (read only: other apps' workouts, see below) in Health Connect's place.
 
 ## Apple Health
 
@@ -81,10 +80,8 @@ same as Android's.
 - **The plugin** (`TartanShellPlugin.swift`): the `TartanShell` Capacitor plugin, with every
   method of `ShellPlugin` in `web/lib/shell.ts`. `TartanBridgeViewController` (Capacitor's view
   controller) registers it in `capacitorDidLoad`, before the page loads, so the page finds it.
-  `parts` says which parts are native (`NativeParts.built`: nav and today); the page leaves those
-  out and draws the rest. Parts iOS doesn't have yet answer so the page does its own: `workout`
-  says not native, `intro`, `pair` and `scan` refuse (the page's intro, pairing and scanner
-  then), the rest resolve. Settings → More → Native screens turns each built part off.
+  `parts` says which parts are native (`NativeParts.built`: all of them now); the page leaves those
+  out and draws the rest. `pair` and `scan` refuse, so the page's own pairing and scanner answer. Settings → More → Native screens turns each built part off.
 - **The bridge** (`EngineBridge` in `ShellModel.swift`): a native screen's call goes to the page
   as an `api` event (kept until the page listens, sent on the bridge's own queue) and comes back
   with `reply`, or `chunk` lines then `reply` for a stream. `await engine.get("/api/today")`,
@@ -97,9 +94,7 @@ same as Android's.
   keyboard or its intro is open). While something of the page's is open the page comes over the
   native screen, see-through (`html.native-screen`), so its sheets show over it.
 - **The bar** (`TabBar.swift`): a floating Liquid Glass capsule (`glassEffect`), not SwiftUI's
-  `TabView`. Only Today is native, and the other tabs are the one web view, which `TabView` would
-  have to move between tabs; the page keeps its own scroller, so `tabBarMinimizeBehavior` would
-  never see it scroll; and the page's address is where the app is, not the tab view's selection.
+  `TabView`: the page's address is where the app is, not the tab view's selection.
   It folds to its icons while Today scrolls down. A tab sends `go` with its address, as Android's
   bar does; the page's own bar is hidden (`html.native-nav`).
 - **Today** (`TodayScreen.swift`, `TodayCards.swift`, data in `TodayData.swift`, reads and writes

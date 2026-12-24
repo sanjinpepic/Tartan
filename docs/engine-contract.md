@@ -111,10 +111,10 @@ The native screens (Android today, iOS later) draw everything; the TypeScript en
 - takes `{ path: string; }`
 - answers `boolean`
 
-**`watchWeek`** · The coming 7 days as guided workouts; with send, send them.
+**`watchWeek`** · The coming 7 days as guided workouts: how many are on the watch, and which (on: "date:kind"); with send, send them.
 
 - takes `{ send?: boolean | undefined; }`
-- answers `{ canBluetooth: boolean; wanted: number; onWatch: number; sent?: undefined; line?: undefined; } | { sent: boolean; line: string; canBluetooth?: undefined; wanted?: undefined; onWatch?: undefined; }`
+- answers `{ sent: boolean; line: string; canBluetooth?: undefined; wanted?: undefined; onWatch?: undefined; on?: undefined; } | { canBluetooth: boolean; wanted: number; onWatch: number; on: string[]; sent?: undefined; line?: undefined; }`
 
 **`fuel`**
 
