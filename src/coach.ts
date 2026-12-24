@@ -64,8 +64,9 @@ export class Coach {
     this.memory = new Memory(lib.disk);
     // Read-only data tools, plus one write: the coach's own plan file.
     this.tools = [
-      // Plus ticking a session off ("I did it, the watch stayed home"), swapping one on the day, and the time you have.
-      ...dataTools(lib, { allowSync: false }).filter((t) => t.readOnly || ["mark_plan_session", "swap_plan_session", "log_workout", "remove_logged_workout", "log_anxiety", "set_training_availability", "set_training_times", "remember", "update_memory", "forget_memory"].includes(t.name)),
+      // Plus ticking a session off ("I did it, the watch stayed home"), swapping one on the day, the time you have,
+      // and keeping what you say about this morning, a run or how you feel. Every tool the prompt names must be here.
+      ...dataTools(lib, { allowSync: false }).filter((t) => t.readOnly || ["mark_plan_session", "swap_plan_session", "log_workout", "remove_logged_workout", "check_in", "note_run", "note_body_signals", "log_anxiety", "set_training_availability", "set_training_times", "remember", "update_memory", "forget_memory"].includes(t.name)),
       saveTrainingPlanTool(this),
       makeRouteTool(this),
       routeFromRunTool(this),

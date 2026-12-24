@@ -1316,3 +1316,6 @@ The owner's go-ahead on three points from the 2.65 review:
   as things that go together, not cause and effect. It never moves the plan or readiness.
 - **Checks:** engine, web and Android tested. The iPhone screens are written to match and haven't been
   built yet: build them in Xcode before a release.
+- **Also:** the coach's instructions told it to use `check_in`, `note_run` and `note_body_signals`, but the
+  list in `src/coach.ts` left them out, so in the app it couldn't keep what you told it (MCP agents could).
+  It has them now, and a test holds the instructions and the list together.
