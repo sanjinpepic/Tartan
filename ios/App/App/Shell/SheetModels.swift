@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 
 /// A sheet over everything: a planned session's, or a workout's.
 enum ShellSheet: Identifiable {
@@ -26,6 +27,10 @@ final class SessionModel {
     var missing = false
     var review: Review?
     var routine: Routine?
+    /** The body with what the routine works lit, and each exercise's picture; none when the page can't draw it. */
+    var works: Frames?
+    var thumbs: [String: UIImage] = [:]
+    var noBody = false
     var busy = false
     /** True once a write went through: the sheet closes, with this said. */
     var done: String?
@@ -48,6 +53,16 @@ final class SessionModel {
             var args: [String: Any] = ["exercises": s.exercises]
             if let m = s.minutes { args["minutes"] = m }
             if case .success(let r) = await engine.rpc("routine", args) { routine = parseRoutine(r) }
+            await draw()
+        }
+    }
+
+    private func draw() async {
+        guard let r = routine else { return }
+        works = await BodyFrames.get(engine, ["key": "session", "primary": r.primary, "secondary": r.secondary, "width": 300, "height": 300, "turn": 24])
+        guard works != nil else { noBody = true; return }
+        for e in r.items {
+            if let f = await BodyFrames.get(engine, ["exercise": e.id, "primary": e.primary, "secondary": e.secondary, "width": 144, "height": 120, "loop": 1]), let img = f.loop.first { thumbs[e.id] = img }
         }
     }
 
@@ -101,7 +116,20 @@ final class WorkoutModel {
     var shoes: [Shoe] = []
     /** What this workout earned (src/milestones.ts). */
     var milestones: [Moment] = []
+    /** What it worked, muscle by muscle. */
+    var worked: [Worked] = []
     var busy = false
+    /** The note being written: kept by itself when you're done with it (no Save). */
+    var draft = ""
+    var draftTag = "note"
+    var draftArea: String?
+    var saving = false
+    /** Why the last change to the notes didn't go through. */
+    var noteError: String?
+    /** A note just removed: gone from the list at once, deleted after a few seconds unless undone. */
+    var removed: RunNote?
+    @ObservationIgnored private var removing: Task<Void, Never>?
+    var hasDraft: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (draftTag == "niggle" && draftArea != nil) }
     /** The moment chosen on the map or in its rows (its index), or -1. */
     var moment = -1
     /** Opened from the note after the run or Today's "Just in": at its moments on the map, when it has some. */
@@ -124,6 +152,7 @@ final class WorkoutModel {
         async let n = engine.get("/api/notes?run=\(enc)")
         async let sh = engine.get("/api/shoes/run?id=\(enc)")
         async let ms = engine.get("/api/milestones?activity=\(enc)")
+        async let bw = engine.get("/api/body/workout?id=\(enc)")
         guard let json = await w else { failed = "Couldn't open this workout."; return }
         guard let parsed = parseWorkout(json) else { failed = "Couldn't read this workout."; return }
         workout = parsed
@@ -142,6 +171,14 @@ final class WorkoutModel {
             shoes = o["shoes"].array.map { Shoe(id: $0["id"].text, name: $0["name"].text, retired: $0["retired"].bool) }
             shoe = o["shoe"].str
         }
+        if let j = await bw {
+            worked = J(json: j)["muscles"].array.map { Worked(muscle: $0["muscle"].text, level: $0["level"].int ?? 0, share: $0["share"].num ?? 0) }
+        }
+    }
+
+    /** How the run finished, alone (Today's "Just in" shows it without the sheet). */
+    func loadFinish() async {
+        if let j = await engine.get("/api/activity/\(enc)/finish") { finish = parseFinish(j) }
     }
 
     private func write(_ path: String, _ method: String, _ body: [String: Any]?) async -> Result<J, ShellError> {
@@ -165,15 +202,26 @@ final class WorkoutModel {
         }
     }
 
-    /** A win, a niggle (and where) or a note: what to say. */
-    func addNote(tag: String, text: String, area: String?) async -> String {
-        var body: [String: Any] = ["run": id, "tag": tag, "text": text]
-        if let area { body["area"] = area }
+    /**
+     * Keep the note being written (a win, a niggle and where, or a note), if there is one: what to
+     * say. The form starts fresh only once it's kept; when it isn't, the words stay, with why.
+     */
+    func keepNote() async -> String? {
+        guard !saving, hasDraft else { return nil }
+        saving = true
+        defer { saving = false }
+        let written = draft, tag = draftTag
+        var body: [String: Any] = ["run": id, "tag": tag, "text": written.trimmingCharacters(in: .whitespacesAndNewlines)]
+        if tag == "niggle", let a = draftArea { body["area"] = a }
         switch await write("/api/notes", "POST", body) {
         case .success(let o):
-            if o["notes"].raw != nil { notes = parseNotes(o) }
+            if o["notes"].raw != nil { notes = parseNotes(o).filter { $0.id != removed?.id } }
+            if draft == written { draft = ""; draftArea = nil; draftTag = "note" }
+            noteError = nil
             return tag == "niggle" ? "Noted. Readiness and your coach take it into account." : tag == "win" ? "Noted. Nice one." : "Noted. Your coach will see it."
-        case .failure(let e): return e.message
+        case .failure(let e):
+            noteError = e.message
+            return nil
         }
     }
 
@@ -187,10 +235,33 @@ final class WorkoutModel {
         }
     }
 
-    func removeNote(_ n: RunNote) async {
+    func removeNote(_ n: RunNote) {
+        if let r = removed { removing?.cancel(); Task { await deleteNote(r) } }
+        noteError = nil
         notes.removeAll { $0.id == n.id }
+        removed = n
+        removing = Task {
+            try? await Task.sleep(for: .seconds(6))
+            guard !Task.isCancelled else { return }
+            removed = nil
+            await deleteNote(n)
+        }
+    }
+
+    func undoRemove() {
+        guard let n = removed else { return }
+        removing?.cancel()
+        removed = nil
+        notes.append(n)
+    }
+
+    /** Gone for good; back in the list, with why, if it couldn't be. */
+    private func deleteNote(_ n: RunNote) async {
         let nid = n.id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? n.id
-        _ = await engine.call("/api/notes/\(nid)", method: "DELETE")
+        if case .failure(let e) = await write("/api/notes/\(nid)", "DELETE", nil) {
+            notes.append(n)
+            noteError = e.message
+        }
     }
 
     /** Which shoes this run counts to (nil: none), on Strava too where it can: what to say. */

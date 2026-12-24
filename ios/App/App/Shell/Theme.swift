@@ -10,6 +10,9 @@ enum Brand {
     static let onTint = Color.white
     static let container = adaptive(0xFFDAD2, 0x5C1D12)
     static let onContainer = adaptive(0x3D0700, 0xFFDAD2)
+    /** Clay Tonal (DESIGN.md's secondary container): softer than the container, and never a status. */
+    static let tonal = adaptive(0xF7DDD6, 0x3E302D)
+    static let onTonal = adaptive(0x2C1511, 0xFFCBBF)
     static let good = adaptive(0x1D6B45, 0x7FD6A1)
     static let goodContainer = adaptive(0xD3F0DD, 0x0F3D26)
     static let watch = adaptive(0x7A4F00, 0xF3BD5C)

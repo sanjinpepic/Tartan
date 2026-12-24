@@ -22,7 +22,9 @@ struct RecNow: Equatable {
     var guide: GuideNow?
 
     static func == (a: RecNow, b: RecNow) -> Bool {
-        a.status == b.status && a.distance == b.distance && a.bpm == b.bpm && a.accuracy == b.accuracy && a.pauses.count == b.pauses.count && a.guide?.index == b.guide?.index && a.nowMps == b.nowMps
+        guard a.status == b.status, a.distance == b.distance, a.bpm == b.bpm, a.accuracy == b.accuracy else { return false }
+        guard a.gpsError == b.gpsError, a.hrName == b.hrName, a.pauses.count == b.pauses.count else { return false }
+        return a.guide?.index == b.guide?.index && a.nowMps == b.nowMps
     }
 
     static let idle = RecNow(status: "idle", start: nil, end: nil, pauses: [], name: nil, distance: 0, movingS: nil, elevation: nil, avgHr: nil, accuracy: nil, gpsError: nil, hrName: nil, bpm: nil, nowMps: 0)
@@ -275,7 +277,7 @@ struct RecordScreen: View {
         }
         Toggle("Voice cues", isOn: Binding(get: { m.cues }, set: { m.voice($0) })).font(.subheadline.weight(.semibold))
         if r.status == "idle" {
-            Text("Keeps recording with the screen off; the lock screen and the Dynamic Island show the run while it does. Heart rate comes from any Bluetooth heart-rate sensor: a chest strap, or a watch that broadcasts it.")
+            Text("Keeps recording with the screen off; the lock screen and the Dynamic Island show the run while it does. Heart rate comes from any Bluetooth heart-rate sensor: a chest strap, or a watch that shares its heart rate.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
     }
@@ -293,7 +295,9 @@ struct RecordScreen: View {
             small("Climb", r.elevation.map { "\(Int($0.rounded()))" } ?? "–", "m")
             small("Avg heart rate", r.avgHr.map { "\($0)" } ?? "–", r.avgHr != nil ? "bpm" : "")
         }
-        TextField("Name", text: $name).textFieldStyle(.roundedBorder).onAppear { if name.isEmpty { name = r.name ?? "" } }
+        TextField("Name", text: $name).textFieldStyle(.roundedBorder)
+            // Each finished run starts from its own name, on its way to Strava.
+            .onAppear { name = r.name ?? ""; strava = true }
         Toggle(isOn: $strava) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Send to Strava").font(.subheadline.weight(.semibold))
@@ -323,6 +327,7 @@ struct RecordScreen: View {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(p.name).font(.subheadline.weight(.semibold))
                             Text("\(dateShort(p.start)) · \(String(format: "%.2f", p.km)) km · \(clock(p.movingS))").font(.caption).foregroundStyle(.secondary)
+                            if p.strava == "error" { Text("Upload failed").font(.caption).foregroundStyle(Brand.watch) }
                         }
                         Spacer()
                         if p.strava == "done" {

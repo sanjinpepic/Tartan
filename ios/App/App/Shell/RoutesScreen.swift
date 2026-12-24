@@ -341,6 +341,10 @@ struct RouteEditorScreen: View {
                     MapPolyline(coordinates: s.coords.map(\.coord))
                         .stroke(Brand.tint, style: StrokeStyle(lineWidth: 4.5, lineCap: .round, lineJoin: .round, dash: e.pending.contains(s.id) ? [2, 7] : []))
                 }
+                // Told apart by letter too, not only by colour.
+                ForEach(loopMarks) { l in
+                    Annotation("", coordinate: l.at.coord, anchor: .center) { LoopLetter(k: l.id).allowsHitTesting(false) }
+                }
                 ForEach(kmMarks(e.line)) { k in
                     Annotation("", coordinate: k.at.coord, anchor: .center) {
                         Text("\(k.id)").font(.system(size: 10, weight: .bold).monospacedDigit())
@@ -366,6 +370,13 @@ struct RouteEditorScreen: View {
             .onTapGesture(coordinateSpace: .local) { pt in tapped(pt, proxy: proxy) }
             .ignoresSafeArea()
         }
+    }
+
+    /** Each loop's far point, where its letter goes. */
+    private var loopMarks: [LoopMark] {
+        var out: [LoopMark] = []
+        for (k, l) in e.loops.enumerated() where !l.waypoints.isEmpty { out.append(LoopMark(id: k, at: l.waypoints[l.waypoints.count / 2])) }
+        return out
     }
 
     /** A point: the start ringed, the end filled; drag it to move it. */
@@ -458,7 +469,7 @@ struct RouteEditorScreen: View {
                 .buttonBorderShape(.circle)
                 .accessibilityLabel("Where am I")
             }
-            Picker("How the line goes", selection: Binding(get: { e.mode }, set: { e.mode = $0 })) {
+            Picker("How the line goes", selection: Binding(get: { e.mode }, set: { e.mode = $0; UserDefaults.standard.set($0, forKey: "tartan.routes.mode") })) {
                 Text("Follow paths").tag("paths")
                 Text("Straight").tag("straight")
             }
@@ -518,7 +529,7 @@ struct RouteEditorScreen: View {
                 tool("arrow.clockwise", "To start", can) { e.toStart() }
                 tool("arrow.left.arrow.right", "Out & back", can) { e.outAndBack() }
                 tool("arrow.up.arrow.down", "Reverse", can) { e.reverse() }
-                tool("clock", "Race pace", can) { pacing = true }
+                tool("clock", "Race pace", can && e.pending.isEmpty) { pacing = true }
             }
             HStack(spacing: 8) {
                 Button { e.save() } label: {
@@ -574,9 +585,7 @@ struct RouteEditorScreen: View {
                 ForEach(Array(e.loops.enumerated()), id: \.offset) { k, l in
                     Button { e.pick(l) } label: {
                         HStack(spacing: 10) {
-                            Text(["A", "B", "C"].indices.contains(k) ? ["A", "B", "C"][k] : "\(k + 1)")
-                                .font(.subheadline.weight(.bold)).foregroundStyle(.white)
-                                .frame(width: 28, height: 28).background(LOOP_COLOURS[k % 3], in: Circle())
+                            LoopLetter(k: k)
                             Text("\(String(format: "%.1f", l.km)) km \(heading(l.bearing))").font(.body)
                             Spacer()
                         }
@@ -609,6 +618,20 @@ struct RouteEditorScreen: View {
             .padding(14)
             .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         }
+    }
+}
+
+/// Where a loop's letter goes on the map.
+private struct LoopMark: Identifiable { let id: Int; let at: LngLat }
+
+/// A loop's letter, A, B or C, on its colour: on the map and in the list.
+private struct LoopLetter: View {
+    let k: Int
+
+    var body: some View {
+        Text(k < 3 ? ["A", "B", "C"][k] : "\(k + 1)")
+            .font(.subheadline.weight(.bold)).foregroundStyle(.white)
+            .frame(width: 28, height: 28).background(LOOP_COLOURS[k % 3], in: Circle())
     }
 }
 
@@ -654,8 +677,15 @@ private struct Profile: View {
 /// Race pacing: even effort over this course's hills for a target time; to the watch as a course or a workout.
 private struct PacingSheet: View {
     let e: RouteEditor
-    @State private var time = ""
+    @State private var time = UserDefaults.standard.string(forKey: "tartan.routes.target") ?? ""
     @Environment(\.dismiss) private var dismiss
+
+    private func work() {
+        let t = time.trimmingCharacters(in: .whitespaces)
+        guard !t.isEmpty else { return }
+        UserDefaults.standard.set(t, forKey: "tartan.routes.target")
+        e.pace(t)
+    }
 
     var body: some View {
         NavigationStack {
@@ -664,14 +694,22 @@ private struct PacingSheet: View {
                     TextField("Target time, e.g. 1:45:00 or 48:30", text: $time)
                         .keyboardType(.numbersAndPunctuation)
                         .submitLabel(.go)
-                        .onSubmit { if !time.isEmpty { e.pace(time) } }
-                    Button(e.busy == "pace" ? "Working it out…" : "Work it out") { e.pace(time) }
+                        .onSubmit { work() }
+                    Button(e.busy == "pace" ? "Working it out…" : "Work it out") { work() }
                         .disabled(time.trimmingCharacters(in: .whitespaces).isEmpty || e.busy != nil)
                 } footer: {
                     Text("\(e.name.isEmpty ? "This route" : e.name) · \(routeKm(e.total)) km")
                 }
                 if let sp = e.splits {
                     Section {
+                        HStack {
+                            Text("km").frame(width: 60, alignment: .leading)
+                            Spacer()
+                            Text("Pace").frame(width: 84, alignment: .trailing)
+                            Text("Time").frame(width: 72, alignment: .trailing)
+                            Text("Climb").frame(width: 56, alignment: .trailing)
+                        }
+                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                         ForEach(sp) { s in
                             HStack {
                                 Text(s.metres < 1000 ? "\(s.km - 1)–\(String(format: "%.1f", Double(s.km - 1) + s.metres / 1000))" : "\(s.km)")

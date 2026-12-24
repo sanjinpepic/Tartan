@@ -30,7 +30,8 @@ struct BodyScreen: View {
             .navigationTitle("Body")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button { shell.go("today") } label: { Image(systemName: "chevron.left") }.accessibilityLabel("Back to Today")
+                    Button { shell.go(shell.bodyFrom) } label: { Image(systemName: "chevron.left") }
+                        .accessibilityLabel("Back to \(Tab.all.first { $0.id == shell.bodyFrom }?.label ?? "Today")")
                 }
             }
             .sheet(item: Binding(get: { open.map { OpenMuscle(id: $0) } }, set: { open = $0?.id })) { o in
@@ -86,7 +87,7 @@ struct BodyScreen: View {
                 }
                 Button(how ? "Hide how this is worked out" : "How is this worked out?") { withAnimation(.smooth) { how.toggle() } }.font(.subheadline.weight(.semibold))
                 if how {
-                    Text("From your workouts of the last five weeks, runs and strength together. A run loads the legs by how long and how hard it was (calves most, then quads, hamstrings, glutes and hip flexors; climbing adds calves and glutes); a strength session loads what its exercises work. Each muscle recovers over a day or a few, faster when it's used to the work.")
+                    Text("From your workouts of the last five weeks, runs and strength together. A run loads the legs by how long and how hard it was (calves most, then quads, hamstrings, glutes and hip flexors; climbing adds calves and glutes); a strength session loads what its exercises work, by hard sets. Each muscle recovers at its own pace, the big leg muscles in about two days, the upper body sooner, and it's compared with what that muscle is used to: your usual week leaves a muscle recovering, more than usual reads worked hard. Soreness is what you said in the morning check.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             } else {
@@ -214,7 +215,25 @@ struct BodyPictures: View {
     }
 }
 
-/// One exercise: the body moving through it (drag to turn), the dose, three cues, why.
+/// The muscles something works, and under them the ones that help.
+struct WorksText: View {
+    let primary: [String]
+    let secondary: [String]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if !primary.isEmpty { line("Works", primary, Brand.tint) }
+            if !secondary.isEmpty { line("Helps", secondary, Color.secondary) }
+        }
+        .font(.subheadline)
+    }
+
+    private func line(_ word: String, _ muscles: [String], _ colour: Color) -> some View {
+        Text("\(Text(word).fontWeight(.bold).foregroundStyle(colour)) \(muscles.map(muscleName).joined(separator: ", "))")
+    }
+}
+
+/// One exercise: the body moving through it (drag to turn), the dose, three cues, why, what it works.
 struct ExerciseDetail: View {
     let e: Routine.Exercise
     let engine: EngineBridge
@@ -223,6 +242,13 @@ struct ExerciseDetail: View {
     @Environment(\.dismiss) private var dismiss
     @State private var frames: Frames?
     @State private var none = false
+
+    private var works: [String] { primary.isEmpty ? e.primary : primary }
+    private var helps: [String] { primary.isEmpty ? e.secondary : secondary }
+    private var what: String {
+        let kinds = ["strength": "Strength", "core": "Core", "power": "Power", "mobility": "Mobility"]
+        return [kinds[e.kind], e.equipment].compactMap { $0 }.joined(separator: " · ")
+    }
 
     var body: some View {
         NavigationStack {
@@ -237,8 +263,8 @@ struct ExerciseDetail: View {
                     }
                 }
                 Section {
-                    Text(e.dose).font(.title3.weight(.semibold))
-                    if let eq = e.equipment { LabeledContent("Equipment", value: eq) }
+                    if !e.dose.isEmpty { Text(e.dose).font(.title3.weight(.semibold)) }
+                    if !what.isEmpty { Text(what).foregroundStyle(.secondary) }
                 }
                 if !e.cues.isEmpty {
                     Section("How") {
@@ -248,6 +274,7 @@ struct ExerciseDetail: View {
                     }
                 }
                 if !e.why.isEmpty { Section("Why") { Text(e.why) } }
+                if !works.isEmpty { Section { WorksText(primary: works, secondary: helps) } }
             }
             .navigationTitle(e.name)
             .navigationBarTitleDisplayMode(.inline)
@@ -255,7 +282,7 @@ struct ExerciseDetail: View {
                 ToolbarItem(placement: .topBarTrailing) { Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close") }
             }
             .task {
-                frames = await BodyFrames.get(engine, ["exercise": e.id, "primary": primary, "secondary": secondary, "width": 300, "height": 260, "loop": 20, "turn": 24])
+                frames = await BodyFrames.get(engine, ["exercise": e.id, "primary": works, "secondary": helps, "width": 300, "height": 260, "loop": 20, "turn": 24])
                 none = frames == nil
             }
         }
@@ -384,7 +411,7 @@ private struct VitalsCard: View {
                 }
                 Button(where_ ? "Hide where these come from" : "Where do these come from?") { withAnimation(.smooth) { where_.toggle() } }.font(.subheadline.weight(.semibold))
                 if where_ {
-                    Text("Tartan reads the watch's 10-minute log each time it connects. The watch keeps about a day of it, so open Tartan daily for a full history. Resting heart rate is your lowest half hour sitting or lying still.")
+                    Text("Tartan reads the watch's 10-minute log each time it connects. The watch keeps about a day of it, so open Tartan daily for a full history. Resting heart rate is your lowest half hour sitting or lying still. Last night is estimated from heart rate and stillness. Blood oxygen shows when the watch has measured it: a spot check, or overnight when that's on in the watch's settings.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             } else if m.healthMissing {
@@ -428,7 +455,7 @@ private struct Sparkline: View {
                 guard let v else { continue }
                 if i > 0, hr[i - 1] != nil { p.addLine(to: CGPoint(x: x(i), y: y(v))) } else { p.move(to: CGPoint(x: x(i), y: y(v))) }
             }
-            ctx.stroke(p, with: .color(.red), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+            ctx.stroke(p, with: .color(Brand.tint), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
         }
     }
 }

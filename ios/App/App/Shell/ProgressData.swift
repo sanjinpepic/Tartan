@@ -30,6 +30,9 @@ struct Dash {
 struct ShapeLine: Identifiable { var id: String { name }; let name: String; let metres: Double; let weeks: [(week: String, s: Double?)]; let from: String? }
 struct LongRun { let date: String; let text: String; let drift: Double; let steady: Bool; let held: String }
 struct Durab { let summary: String; let runs: [LongRun] }
+/// A day's square in Consistency's grid: how hard (0 nothing, 1 to 4 against your own training days), and its biggest workout.
+struct GridDay: Identifiable { let id: Int; let level: Int; let future: Bool; let activity: String?; let said: String }
+struct GridWeek: Identifiable { let id: Int; let days: [GridDay] }
 struct WeekDay: Identifiable { var id: String { date }; let date: String; let km: Double; let minutes: Double; let workouts: Int; let future: Bool }
 
 struct WeekV {
@@ -64,7 +67,7 @@ func parseDash(_ json: String) -> Dash? {
     let weeks = weeksJ.map { WeekBar(week: $0["week"].text, km: $0["distance_km"].num ?? 0, workouts: $0["activities"].int ?? 0) }
     let t = d["totals"]
     func tot(_ label: String, _ o: J) -> Totals { Totals(label: label, km: o["distance_km"].num ?? 0, workouts: o["activities"].int ?? 0, hours: o["hours"].num ?? 0) }
-    let inRange = Totals(label: RANGE_LABEL[days] ?? "\(days) days", km: weeks.reduce(0) { $0 + $1.km }, workouts: weeks.reduce(0) { $0 + $1.workouts },
+    let inRange = Totals(label: days == 84 ? "Last 12 weeks" : RANGE_LABEL[days] ?? "\(days) days", km: weeks.reduce(0) { $0 + $1.km }, workouts: weeks.reduce(0) { $0 + $1.workouts },
                          hours: weeksJ.reduce(0) { $0 + ($1["moving_hours"].num ?? 0) })
     let targets = d["targets"]
     let r = targets["race"]
@@ -112,6 +115,33 @@ func parseDurability(_ json: String) -> Durab {
     })
 }
 
+/**
+ * The days (GET /api/days: every day in turn, today last) as whole weeks, Monday on top and this
+ * week last; the levels are quartiles of your own training days.
+ */
+func parseGrid(_ json: String, weeks: Int) -> [GridWeek] {
+    let list = J(json: json).array
+    guard let last = list.last.flatMap({ dateOf($0["date"].text) }) else { return [] }
+    let loads = list.filter { ($0["n"].int ?? 0) > 0 }.map { $0["load"].num ?? 0 }.sorted()
+    func cut(_ p: Double) -> Double { loads.isEmpty ? 0 : loads[min(loads.count - 1, Int(p * Double(loads.count)))] }
+    let q1 = cut(0.25), q2 = cut(0.5), q3 = cut(0.75)
+    // Sunday is 1 in the calendar; here Monday is 0. The days still to come end the last week.
+    let weekday = (Calendar(identifier: .gregorian).component(.weekday, from: last) + 5) % 7
+    let first = list.count - (weeks * 7 - (6 - weekday))
+    return (0..<weeks).map { w in
+        GridWeek(id: w, days: (0..<7).map { d in
+            let cell = w * 7 + d
+            let k = first + cell
+            guard list.indices.contains(k) else { return GridDay(id: cell, level: 0, future: k >= list.count, activity: nil, said: "") }
+            let o = list[k]
+            let load = o["load"].num ?? 0
+            let level: Int = (o["n"].int ?? 0) == 0 ? 0 : load <= q1 ? 1 : load <= q2 ? 2 : load <= q3 ? 3 : 4
+            let id = o["id"].str
+            return GridDay(id: cell, level: level, future: false, activity: id, said: id == nil ? "" : "\(sportTitle(o["name"].str ?? "")), \(dateShort(o["date"].text))")
+        })
+    }
+}
+
 func parseWeek(_ json: String, _ planJson: String?) -> WeekV? {
     let w = J(json: json)
     guard w.object != nil else { return nil }
@@ -148,6 +178,12 @@ final class ProgressModel {
     var shape: [Int: [ShapeLine]] = [:]
     var durability: [Int: Durab] = [:]
     var weeks: [String: WeekV] = [:]
+    /** Consistency's grid, by range. */
+    var grid: [Int: [GridWeek]] = [:]
+    /** What couldn't be read ("r84", "w" and the week): said, with Try again. */
+    var failed: Set<String> = []
+    /** What's on show, as `failed` names it. */
+    var shown: String { range == 7 ? "w" + (weekOf ?? "") : "r\(range)" }
     /** Anxiety before and after runs (Anxiety.swift), by range. */
     var anxious: [Int: Anxious] = [:]
     @ObservationIgnored private var readOn: String?
@@ -156,7 +192,7 @@ final class ProgressModel {
     init(engine: EngineBridge) { self.engine = engine }
 
     func forget() {
-        dash = [:]; shape = [:]; durability = [:]; weeks = [:]; anxious = [:]; asked = []
+        dash = [:]; shape = [:]; durability = [:]; weeks = [:]; grid = [:]; anxious = [:]; asked = []; failed = []
     }
 
     /** What the range (or the week) shows, read if it isn't yet. */
@@ -167,22 +203,27 @@ final class ProgressModel {
             let key = weekOf ?? ""
             guard weeks[key] == nil, !asked.contains("w" + key) else { return }
             asked.insert("w" + key)
+            failed.remove("w" + key)
             Task {
                 async let w = engine.get("/api/week\(weekOf.map { "?start=\($0)" } ?? "")")
                 async let p = engine.get("/api/plan")
-                if let wj = await w, let v = parseWeek(wj, await p) { weeks[key] = v } else { asked.remove("w" + key) }
+                if let wj = await w, let v = parseWeek(wj, await p) { weeks[key] = v } else { asked.remove("w" + key); failed.insert("w" + key) }
             }
             return
         }
         let r = range
         guard dash[r] == nil, !asked.contains("r\(r)") else { return }
         asked.insert("r\(r)")
+        failed.remove("r\(r)")
+        let gridWeeks = min(53, max(12, (r + 6) / 7))
         Task {
             async let d = engine.get("/api/dashboard?days=\(r)")
             async let s = engine.get("/api/race-shape?weeks=\(min(52, max(8, r / 7)))")
             async let a = engine.get("/api/anxiety?weeks=\(min(53, max(4, r / 7)))")
             async let u = engine.get("/api/durability?weeks=\(max(8, r / 7))")
-            if let j = await d, let v = parseDash(j) { dash[r] = v; if !v.weeks.isEmpty { Launch.ready("trends") } } else { asked.remove("r\(r)") }
+            async let g = engine.get("/api/days?days=\(gridWeeks * 7)")
+            if let j = await d, let v = parseDash(j) { dash[r] = v; if !v.weeks.isEmpty { Launch.ready("trends") } } else { asked.remove("r\(r)"); failed.insert("r\(r)") }
+            if let j = await g { grid[r] = parseGrid(j, weeks: gridWeeks) }
             if let j = await s { shape[r] = parseShape(j) }
             if let j = await a, let v = parseAnxious(j) { anxious[r] = v }
             if let j = await u { durability[r] = parseDurability(j) }

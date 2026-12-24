@@ -155,10 +155,10 @@ struct AnxietyWeeks: View {
             }
             if let a = v.amount { Text(a).font(.subheadline) }
             if let c = v.care {
-                Text(c).font(.subheadline)
+                Text(c).font(.subheadline).foregroundStyle(Brand.onTonal)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16).padding(.vertical, 12)
-                    .background(Brand.well, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .background(Brand.tonal, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
         }
     }

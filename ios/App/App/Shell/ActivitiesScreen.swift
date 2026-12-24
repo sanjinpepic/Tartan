@@ -27,7 +27,8 @@ struct Act: Identifiable {
     var small: String { [km != nil ? minutes.map(duration) : nil, pace.map { "\($0) /km" } ?? hr.map { "\($0) bpm" }].compactMap { $0 }.joined(separator: " · ") }
     var whenText: String {
         guard let d = start else { return "" }
-        return d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) + " · " + d.formatted(.dateTime.hour().minute())
+        let day = thisYear(d) ? d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) : d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).year())
+        return day + " · " + d.formatted(.dateTime.hour().minute())
     }
 }
 
@@ -44,11 +45,19 @@ func parseActivities(_ json: String) -> [Act] {
     let f = DateFormatter()
     f.locale = Locale(identifier: "en_US_POSIX")
     f.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+    let whole = ISO8601DateFormatter()
+    let parts = ISO8601DateFormatter()
+    parts.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    /** Where it was done when its source says (only Strava does), else its instant, in the phone's zone. */
+    func start(_ o: J) -> Date? {
+        if let local = o["start_local"].str { return f.date(from: String(local.prefix(19))) }
+        guard let s = o["start"].str else { return nil }
+        return parts.date(from: s) ?? whole.date(from: s) ?? f.date(from: String(s.prefix(19)))
+    }
     return J(json: json).array.map { o in
-        let start = String((o["start_local"].str ?? o["start"].str ?? "").prefix(19))
-        return Act(id: o["id"].text, start: f.date(from: start), sport: o["sport"].str ?? "Workout", name: o["name"].str ?? sportTitle(o["sport"].str ?? ""),
-                   km: o["distance_km"].num, minutes: o["moving_min"].num, pace: o["avg_pace_min_km"].str, hr: o["avg_hr"].num.map { Int($0) },
-                   sources: o["sources"].strings, device: o["device"].str, weather: parseWx(o["weather"]))
+        Act(id: o["id"].text, start: start(o), sport: o["sport"].str ?? "Workout", name: o["name"].str ?? sportTitle(o["sport"].str ?? ""),
+            km: o["distance_km"].num, minutes: o["moving_min"].num, pace: o["avg_pace_min_km"].str, hr: o["avg_hr"].num.map { Int($0) },
+            sources: o["sources"].strings, device: o["device"].str, weather: parseWx(o["weather"]))
     }
 }
 
@@ -97,8 +106,8 @@ final class ActivitiesModel {
         fetching = true
         defer { fetching = false }
         stale = false
-        guard let json = await engine.get("/api/library/activities?limit=3000") else { stale = true; failed = all == nil; return }
         failed = false
+        guard let json = await engine.get("/api/library/activities?limit=3000") else { stale = true; failed = all == nil; return }
         all = parseActivities(json)
         readOn = isoDay(Date())
         if all?.isEmpty == false { Launch.ready("activities") }
@@ -139,7 +148,9 @@ struct ActivitiesScreen: View {
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
                 .listRowSeparator(.hidden)
-                if m.all == nil {
+                if m.all == nil && m.failed {
+                    Section { CouldntLoad { Task { await m.fetch() } } }.listRowBackground(Color.clear)
+                } else if m.all == nil {
                     Section { ProgressView().controlSize(.large).frame(maxWidth: .infinity, minHeight: 200) }.listRowBackground(Color.clear)
                 } else if groups.isEmpty {
                     Section { empty(m.all?.isEmpty == true) }
@@ -152,7 +163,7 @@ struct ActivitiesScreen: View {
                             }
                         } header: {
                             HStack(alignment: .lastTextBaseline) {
-                                Text(w.monday.map { "Week of \($0.formatted(.dateTime.day().month(.abbreviated)))" } ?? "Undated").font(.headline).foregroundStyle(Color.primary)
+                                Text(w.monday.map { "Week of \(dateShort(isoDay($0)))" } ?? "Undated").font(.headline).foregroundStyle(Color.primary)
                                 Spacer()
                                 Text("\(km1(w.km)) km · \(duration(w.minutes))").font(.subheadline).foregroundStyle(.secondary)
                             }
@@ -240,14 +251,15 @@ private struct ActRow: View {
         Text(a.whenText).font(.caption).foregroundStyle(.secondary).lineLimit(1)
         HStack(spacing: 3) {
             ForEach(Array(Set(a.sources)).sorted(), id: \.self) { s in
-                Image(systemName: s == "watch" ? "watch.analog" : s == "strava" ? "figure.run" : s == "phone" ? "iphone" : "folder")
+                Image(systemName: Words.symbol(s))
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(s == "strava" ? Brand.good : Color.secondary)
             }
         }
         .padding(.horizontal, 4).padding(.vertical, 2)
         .background(a.sources.count > 1 ? Brand.goodContainer : Brand.well, in: Capsule())
-        .accessibilityLabel(a.sources.count > 1 ? "Merged from \(a.sources.count) sources" : "From \(a.sources.first ?? "")")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("From \(Array(Set(a.sources)).sorted().map { Words.sourceLong[$0] ?? $0 }.joined(separator: ", "))")
     }
 }
 

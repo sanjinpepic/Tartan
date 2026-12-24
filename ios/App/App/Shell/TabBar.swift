@@ -17,8 +17,11 @@ struct TabBar: View {
     private var lit: Int? { hover ?? current }
     private var folded: Bool { model.navFolded && hover == nil }
 
-    /** On Today: Record, a glass circle beside the bar (as iOS 26 puts Search), so it never covers the page. */
-    private var record: Bool { model.shown == "today" }
+    /**
+     * On Today: Record, a glass circle beside the bar (as iOS 26 puts Search), so it never covers
+     * the page. While a run is recorded, on every tab, with its clock: the way back to it.
+     */
+    private var record: Bool { model.shown == "today" || model.running }
 
     var body: some View {
         GlassEffectContainer(spacing: 10) {
@@ -35,16 +38,15 @@ struct TabBar: View {
                 .glassEffect(.regular.interactive(), in: Capsule())
                 if record {
                     Button { model.go("record") } label: {
-                        Image(systemName: "record.circle")
-                            .font(.system(size: folded ? 20 : 24, weight: .semibold))
+                        recordLabel
                             .foregroundStyle(Brand.tint)
                             .frame(width: folded ? 48 : 62, height: folded ? 48 : 62)
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
                     .glassEffect(.regular.interactive(), in: Circle())
-                    .accessibilityLabel("Record")
-                    .accessibilityHint("Record a run with the phone")
+                    .accessibilityLabel(model.running ? "Back to the run" : "Record")
+                    .accessibilityHint(model.running ? "" : "Record a run with the phone")
                     .transition(.scale.combined(with: .opacity))
                 }
             }
@@ -54,6 +56,14 @@ struct TabBar: View {
         .animation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.82), value: folded)
         .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.8), value: lit)
         .sensoryFeedback(.selection, trigger: lit)
+    }
+
+    @ViewBuilder private var recordLabel: some View {
+        if model.running {
+            RunBarClock(model: model, folded: folded)
+        } else {
+            Image(systemName: "record.circle").font(.system(size: folded ? 20 : 24, weight: .semibold))
+        }
     }
 
     private func item(_ t: Tab, on: Bool) -> some View {
@@ -105,6 +115,27 @@ struct TabBar: View {
                 hover = nil
                 if !up { model.select(Tab.all[index(at: g.location.x)].id) }
             }
+    }
+}
+
+/// The run being recorded, small: its time running on (still while it's paused).
+private struct RunBarClock: View {
+    let model: ShellModel
+    let folded: Bool
+
+    var body: some View {
+        let r = model.record.rec
+        VStack(spacing: 1) {
+            Image(systemName: r.status == "paused" ? "pause.circle.fill" : "record.circle.fill")
+                .font(.system(size: folded ? 15 : 20, weight: .semibold))
+            TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                Text(clock(r.moving(ctx.date)))
+                    .font(.caption2.weight(.semibold).monospacedDigit())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            }
+        }
+        .padding(.horizontal, 5)
     }
 }
 

@@ -30,6 +30,14 @@
 				<string>tartan-ciq</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>app.tartan.link</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>tartan</string>
+			</array>
+		</dict>
 	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>

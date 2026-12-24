@@ -574,7 +574,7 @@ struct RaceCountdownCard: View {
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 2) {
                     CardTitle(text: race.name)
-                    Text(race.date.map { "\(kmText(race.km)) km · \(dateShort($0))" } ?? "\(kmText(race.km)) km").font(.subheadline).foregroundStyle(.secondary)
+                    Text(race.date.map { "\(km1(race.km)) km · \(dateShort($0))" } ?? "\(km1(race.km)) km").font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 8)
                 VStack(alignment: .trailing, spacing: 0) {
@@ -660,7 +660,7 @@ struct RaceCard: View {
     }
 
     private var details: String {
-        var bits = ["\(kmText(race.km)) km"]
+        var bits = ["\(km1(race.km)) km"]
         if let d = race.date { bits.append(dateShort(d)) }
         if let t = race.targetS { bits.append("target \(clock(t))") }
         return bits.joined(separator: " · ")
@@ -671,6 +671,8 @@ struct RaceCard: View {
         return d > 1 ? "in \(d) days" : d == 1 ? "tomorrow" : d == 0 ? "today" : "done"
     }
 }
+
+private func raceIn(_ days: Int) -> String { days > 1 ? "in \(days) days" : days == 1 ? "tomorrow" : "today" }
 
 /// In the last seven days: race week, the race and today's focus; pacing, fuel and the checklist in a sheet.
 struct RaceWeekCard: View {
@@ -686,7 +688,7 @@ struct RaceWeekCard: View {
                     Text(week.pacing.map { "Race week · \(clock(Int($0.paceS.rounded()))) /km for \(clock($0.timeS))" } ?? "Race week").font(.subheadline)
                 }
                 Spacer(minLength: 8)
-                Text(week.daysToGo > 1 ? "in \(week.daysToGo) days" : week.daysToGo == 1 ? "tomorrow" : "today").font(.title3.weight(.bold))
+                Text(raceIn(week.daysToGo)).font(.title3.weight(.bold))
             }
             Text(week.focusTitle).font(.headline)
             Text(week.focusText).font(.subheadline)
@@ -707,6 +709,7 @@ struct RaceWeekSheet: View {
     var body: some View {
         NavigationStack {
             List {
+                Text("Race week · \(raceIn(week.daysToGo))").font(.headline)
                 if let p = week.pacing {
                     Section("Pacing") {
                         LabeledContent(p.fromTarget ? "Target" : "Predicted", value: clock(p.timeS))
@@ -1123,6 +1126,8 @@ struct LastNight: View {
 struct LastCard: View {
     let last: Last
     let shell: ShellModel
+    /** Just in: how the run finished, once it's read. */
+    var m: WorkoutModel?
 
     var body: some View {
         Card(action: { shell.openActivity(last.id, moments: last.justIn) }, label: "Open \(last.name)") {
@@ -1154,7 +1159,7 @@ struct LastCard: View {
                 }
                 // All the width the effort leaves, so the date and the weather share a line when they fit.
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if !last.label.isEmpty {
+                if !last.label.isEmpty && !last.trivial {
                     Text("\(last.label) effort")
                         .font(.caption.weight(.semibold))
                         .padding(.horizontal, 10).padding(.vertical, 5)
@@ -1174,6 +1179,7 @@ struct LastCard: View {
                 if last.effort > 0 && !rank.isEmpty { Text(rank).font(.subheadline).foregroundStyle(.secondary) }
                 if let f = last.feeling { Feeling(f: f) }
                 EasyBar(zones: last.zones, cap: last.easyCap)
+                if last.justIn, let m, let f = m.finish { FinishCard(f: f, m: m, shell: shell, bare: true).padding(.top, 6) }
             }
         }
     }
@@ -1238,7 +1244,7 @@ private struct EasyBar: View {
         let total = zones.reduce(0, +)
         if total > 0 && zones.count >= 2 {
             let easy = Int(((zones[0] + zones[1]) / total * 100).rounded())
-            Text(cap.map { "Heart rate: \(easy)% easy (below \($0) bpm), \(100 - easy)% above" } ?? "Heart rate: \(easy)% easy (zones 1–2), \(100 - easy)% above")
+            Text(cap.map { "Heart rate: \(easy)% easy (up to \($0) bpm), \(100 - easy)% above" } ?? "Heart rate: \(easy)% easy (zones 1–2), \(100 - easy)% above")
                 .font(.subheadline).foregroundStyle(.secondary)
             GeometryReader { g in
                 HStack(spacing: 2) {
@@ -1257,6 +1263,9 @@ private struct EasyBar: View {
 }
 
 // MARK: - Worth knowing, bests, notes
+
+/** What kind of takeaway it is, for a screen reader. */
+func toneWord(_ tone: String) -> String { tone == "good" ? "Good" : tone == "watch" ? "Heads-up" : "Note" }
 
 /// What's worth knowing: up to four, one grouped card with a line between.
 struct Takeaways: View {
@@ -1283,6 +1292,7 @@ struct Takeaways: View {
                 .foregroundStyle(ink(t.tone))
                 .frame(width: 34, height: 34)
                 .background(fill(t.tone), in: Circle())
+                .accessibilityLabel(toneWord(t.tone))
             VStack(alignment: .leading, spacing: 2) {
                 Text(t.title).font(.subheadline.weight(.semibold))
                 Text(t.detail).font(.subheadline).foregroundStyle(.secondary)
@@ -1300,7 +1310,7 @@ struct Takeaways: View {
         }
     }
 
-    private func symbol(_ tone: String) -> String { tone == "good" ? "checkmark" : tone == "watch" ? "sparkles" : "arrow.up" }
+    private func symbol(_ tone: String) -> String { tone == "good" ? "checkmark" : tone == "watch" ? "exclamationmark.triangle" : "arrow.up" }
     private func ink(_ tone: String) -> Color { tone == "good" ? Brand.good : tone == "watch" ? Brand.watch : Brand.onContainer }
     private func fill(_ tone: String) -> Color { tone == "good" ? Brand.goodContainer : tone == "watch" ? Brand.watchContainer : Brand.container }
 }

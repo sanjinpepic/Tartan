@@ -197,6 +197,8 @@ final class RouteEditor {
         self.id = id
         self.wantLoop = wantLoop
         loaded = id == "new"
+        // How the last line was drawn.
+        if UserDefaults.standard.string(forKey: "tartan.routes.mode") == "straight" { mode = "straight" }
     }
 
     var line: [LngLat] { lineOf(segs) }
@@ -310,9 +312,12 @@ final class RouteEditor {
         settled()
     }
 
-    /** Heights follow once the line has settled (half a second without a change). */
+    /** Heights follow once the line has settled (half a second without a change); race pacing was for the line before. */
     private func settled() {
         heightsTask?.cancel()
+        splits = nil
+        pacing = nil
+        pacingLine = nil
         let l = line
         if l.count < 2 { elevation = nil; return }
         if !pending.isEmpty || elevation?.count == l.count { return }
@@ -446,10 +451,13 @@ final class RouteEditor {
 
     func pace(_ time: String) {
         busy = "pace"
+        let asked = line
         Task {
-            var args: [String: Any] = ["time": time, "line": line.map(\.json)]
+            var args: [String: Any] = ["time": time, "line": asked.map(\.json)]
             if let h = heights { args["elevation"] = h }
             switch await engine.rpc("racePacing", args) {
+            // The line changed meanwhile: these splits aren't its own.
+            case .success where line != asked: break
             case .success(let j):
                 let o = J(json: j)
                 pacing = o.object

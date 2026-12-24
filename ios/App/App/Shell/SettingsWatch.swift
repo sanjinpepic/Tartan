@@ -159,19 +159,31 @@ final class WatchGroupModel {
 struct WatchGroup: View {
     let shell: ShellModel
     let m: SettingsModel
+    @State private var finding = false
     private var w: WatchGroupModel { shell.watchSettings }
 
     /** A Garmin gets the plan through Garmin Connect: nothing of Suunto's (the week over Bluetooth, faces, routes) shows. */
     private var garmin: Bool { shell.sources.watch?.brand == "garmin" }
 
+    /** What's under Guided workouts: when the reminders come, and how a change reaches the watch. */
+    private var guidedNote: String {
+        let how = garmin ? "Changes go to your Garmin by themselves." : "Changes reach the watch the next time you send the week. Start a workout from the sport mode's workout options on the watch."
+        guard let f = w.fuel else { return garmin ? how : "Start one from the sport mode's workout options on the watch." }
+        return "Drink and gel reminders on sessions over \(f.fromMin) minutes. \(how)"
+    }
+
+    private var garminSection: some View {
+        Section {
+            GarminStatus(s: shell.sources)
+            Button { shell.sources.garminSend() } label: { Label("Send it again", systemImage: "paperplane") }.disabled(shell.sources.busy == "garmin")
+            Button { finding = true } label: { Label("Connect a different watch", systemImage: "watch.analog") }
+                .fullScreenCover(isPresented: $finding) { WatchFlow(s: shell.sources) { finding = false } }
+        } header: { Text("Watch") } footer: { Text("\(shell.sources.garmin?.name ?? "Garmin") · Garmin") }
+        .onAppear { shell.sources.readGarmin() }
+    }
+
     var body: some View {
-        if garmin {
-            Section {
-                GarminStatus(s: shell.sources)
-                Button { shell.sources.garminSend() } label: { Label("Send it again", systemImage: "paperplane") }.disabled(shell.sources.busy == "garmin")
-            } header: { Text("Watch") } footer: { Text("\(shell.sources.garmin?.name ?? "Garmin") · Garmin") }
-            .onAppear { shell.sources.readGarmin() }
-        }
+        if garmin { garminSection }
         Section {
             if garmin {
                 Text("Today's session and the next days' go to Tartan on your Garmin by themselves.").font(.subheadline).foregroundStyle(.secondary)
@@ -210,10 +222,7 @@ struct WatchGroup: View {
                     .pickerStyle(.segmented)
                 }
             }
-        } header: { Text("Guided workouts") } footer: {
-            Text(w.fuel.map { "Drink and gel reminders on sessions over \($0.fromMin) minutes. Changes reach the watch the next time you send the week. Start a workout from the sport mode's workout options on the watch." }
-                 ?? "Start one from the sport mode's workout options on the watch.")
-        }
+        } header: { Text("Guided workouts") } footer: { Text(guidedNote) }
         // The first section, so it runs at once (the list builds the rows below lazily).
         .onAppear { w.ensure() }
         if !garmin, let wf = w.week {

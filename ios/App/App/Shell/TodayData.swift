@@ -181,7 +181,7 @@ func parseToday(_ todayJson: String, _ planJson: String?, today: Date = Date(), 
             now.timeIntervalSince(started!) < 36 * 3600 && ((km ?? 0) >= 0.5 || (minutes ?? 0) >= 5)
         let cap = zones.count > 1 ? zones[1]["bpm"].array.dropFirst().first?.int : nil
         last = Last(
-            id: a["id"].text, name: a["name"].str ?? sportTitle(a["sport"].text), sport: a["sport"].text, start: a["start_local"].str ?? a["start"].text,
+            id: a["id"].text, name: a["name"].str ?? sportTitle(a["sport"].text), sport: a["sport"].text, start: localStart(a["start_local"].str, a["start"].text),
             km: km, minutes: minutes, pace: a["avg_pace_min_km"].str, hr: a["avg_hr"].int, label: l["label"].text,
             effort: l["effort"].num ?? 0, rank: l["rank"].str, estimated: l["estimated"].bool, feeling: a["feeling"].int,
             zones: zones.map { $0["seconds"].num ?? 0 }, easyCap: cap, justIn: fresh, weather: parseWx(a["weather"])
@@ -548,9 +548,27 @@ func tidyTarget(_ target: String, kind: String?) -> String {
     return ranged
 }
 
+/** This year's dates go without it; an older (or a later) one says its year. */
+func thisYear(_ d: Date) -> Bool { Calendar.current.isDate(d, equalTo: Date(), toGranularity: .year) }
+
+/** "14 Mar", or "14 Mar 2024" when it isn't this year. */
 func dateShort(_ iso: String) -> String {
     guard let d = dateOf(iso) else { return iso }
-    return d.formatted(.dateTime.day().month(.abbreviated))
+    return thisYear(d) ? d.formatted(.dateTime.day().month(.abbreviated)) : d.formatted(.dateTime.day().month(.abbreviated).year())
+}
+
+/**
+ * A workout's start as a local time, "2026-11-20T18:05:00": where it was done when its source says
+ * (only Strava does), else its instant in the phone's zone.
+ */
+func localStart(_ local: String?, _ start: String) -> String {
+    if let local { return local }
+    guard let d = isoInstant(start) else { return start }
+    let f = DateFormatter()
+    f.locale = posix
+    f.calendar = Calendar(identifier: .gregorian)
+    f.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+    return f.string(from: d)
 }
 
 func dayName(_ iso: String) -> String {
@@ -564,7 +582,8 @@ func whenText(_ start: String) -> String {
     f.locale = posix
     f.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
     guard let d = f.date(from: String(start.prefix(19))) else { return start }
-    return d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) + " · " + d.formatted(.dateTime.hour().minute())
+    let day = thisYear(d) ? d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) : d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).year())
+    return day + " · " + d.formatted(.dateTime.hour().minute())
 }
 
 /** Where it niggles, head to toe (lib/areas.ts). */

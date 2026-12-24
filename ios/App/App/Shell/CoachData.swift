@@ -60,7 +60,10 @@ struct PWeek: Identifiable {
     let doneMinutes: Double
     /** past, current or future. */
     let time: String
-    var race: Bool { days.contains { $0.sessions.contains { $0.kind == "race" } } }
+    /** The date the plan builds to is in it. */
+    var aim = false
+    /** The race's week: a race session in it, or that date. */
+    var race: Bool { aim || days.contains { $0.sessions.contains { $0.kind == "race" } } }
 }
 
 private let CHANGE_WORD = ["added": "New", "removed": "Out", "moved": "Moved", "changed": "Changed", "zones": "Zones", "length": "Length"]
@@ -94,6 +97,7 @@ func parseCoach(_ planJson: String, _ statusJson: String?, _ weeklyJson: String?
         zones: p["zones"].array.map { z in Zone(name: z["name"].text, line: [z["pace"].str, z["heart_rate"].str].compactMap { $0 }.joined(separator: " · ").ifEmpty("–"), use: z["use"].str) },
         updated: p["updated"].text, conversation: p["conversation"].str
     ) : nil
+    let target = p["target_date"].str
     let weeks = v["weeks"].array.map { w -> PWeek in
         let planned = w["planned"], done = w["done"]
         let days = w["days"].array.map { d -> PDay in
@@ -106,10 +110,10 @@ func parseCoach(_ planJson: String, _ statusJson: String?, _ weeklyJson: String?
         let km: Double = { if let k = planned["km"].num, k > 0 { return k }; return w["target_km"].num ?? 0 }()
         let minutes: Double = { if let m = planned["minutes"].num, m > 0 { return m }; return (w["target_hours"].num ?? 0) * 60 }()
         return PWeek(start: w["start"].text, focus: w["focus"].text, days: days, km: km, minutes: minutes,
-                     planned: planned["sessions"].int ?? 0, done: done["sessions"].int ?? 0, doneKm: done["km"].num ?? 0, doneMinutes: done["minutes"].num ?? 0, time: w["when"].text)
+                     planned: planned["sessions"].int ?? 0, done: done["sessions"].int ?? 0, doneKm: done["km"].num ?? 0, doneMinutes: done["minutes"].num ?? 0, time: w["when"].text,
+                     aim: target != nil && days.contains { $0.date == target })
     }
     let race = v["goals"]["race"]
-    let target = p["target_date"].str
     var goal: String?
     if let rd = race["date"].str, rd == target, let t = target {
         goal = "\(race["name"].str ?? "\(one(race["distance_km"].num ?? 0)) km race") on \(dateShort(t))"
@@ -175,8 +179,10 @@ final class CoachModel {
     var whole = false
     var busy: String?
     var weeklySeen: String?
-    /** The coming week on the watch ({canBluetooth, wanted, onWatch}), when it's read. */
+    /** The coming week on the watch ({canBluetooth, wanted, onWatch, on}), when it's read. */
     var watch: J?
+    /** The coming week for other watches (planOut: {wanted, intervals: {connected, on}}), when the plan goes there. */
+    var out: J?
     @ObservationIgnored var stale = true
     @ObservationIgnored private var readOn: String?
     @ObservationIgnored private var fetching = false
@@ -237,7 +243,26 @@ final class CoachModel {
 
     func readWatch() async {
         if case .success(let j) = await engine.rpc("watchWeek", ["send": false]) { watch = J(json: j) }
+        if (keys.string(forKey: "tartan.plan.dest") ?? "suunto") != "suunto" { await readOut() }
     }
+
+    func readOut() async {
+        if case .success(let j) = await engine.rpc("planOut", ["op": "state"]) { out = J(json: j) }
+    }
+
+    /** The coming week to intervals.icu, or as .fit files. */
+    func sendOut(_ op: String) async {
+        busy = "watch"
+        defer { busy = nil }
+        switch await engine.rpc("planOut", ["op": op]) {
+        case .success(let j): shell?.say(J(json: j)["line"].str ?? "It didn't go through. Try again.")
+        case .failure(let e): shell?.say(e.message)
+        }
+        await readOut()
+    }
+
+    /** Whether a session ("date:kind") is on the watch as a guided workout. */
+    func onWatch(_ key: String) -> Bool { shell?.inUse.watch == true && (watch?["on"].strings ?? []).contains(key) }
 
     func sendWeek() async {
         busy = "watch"

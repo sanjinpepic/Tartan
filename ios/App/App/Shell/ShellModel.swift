@@ -356,6 +356,11 @@ final class ShellModel {
         intro = m
     }
 
+    /** The tab Body was opened from (Today or Progress, or Activities by a workout): its back goes there. */
+    var bodyFrom = "today"
+    /** A run is being recorded (or paused): the bar shows its clock on every tab. */
+    var running = false
+
     /** The tab the bar lights: the view's. */
     var tab: String? { Tab.of(view) }
 
@@ -364,6 +369,7 @@ final class ShellModel {
 
     func route(view next: String, hash: String, pageOpen: Bool) {
         if next != view { navFolded = false }
+        if next == "you" && view != "you" { bodyFrom = Tab.all.contains { $0.id == view } ? view : "today" }
         view = next
         self.hash = hash
         self.pageOpen = pageOpen
@@ -389,6 +395,8 @@ final class ShellModel {
     /** The run being recorded, as the page pushes it: Record shows it, the lock screen too. */
     func recorded(_ r: RecNow) {
         record.rec = r
+        let on = r.status == "recording" || r.status == "paused"
+        if running != on { running = on }
         LiveRun.update(r)
     }
 
@@ -412,8 +420,9 @@ final class ShellModel {
             let parts = hash.split(separator: "/").map(String.init)
             let id = parts.count > 1 ? (parts[1].removingPercentEncoding ?? parts[1]) : "new"
             let loop = id == "new" && parts.count > 2 && parts[2].hasPrefix("loop-") ? Int(parts[2].dropFirst(5)) ?? 0 : 0
-            // The same route (or one just saved from new): the editor as it is.
-            if let cur = routeEditor, cur.id == id || cur.savedId == id, cur.wantLoop == loop { return "route" }
+            // Already on it (or just saved from new): the editor as it is. Opened again, a fresh one,
+            // so New route starts empty and never saves over the last.
+            if shown == "route", let cur = routeEditor, cur.id == id || cur.savedId == id, cur.wantLoop == loop { return "route" }
             let e = RouteEditor(engine: engine, id: id, wantLoop: loop)
             e.shell = self
             routeEditor = e
@@ -431,7 +440,8 @@ final class ShellModel {
         if v == "face" && settingsOn {
             let p = hash.split(separator: "/").map(String.init)
             let arg = p.count > 1 && !p[1].isEmpty ? (p[1].removingPercentEncoding ?? p[1]) : "new"
-            if let f = face, f.arg == arg || f.savedId == arg { return "face" }
+            // As the route editor: the one showing stays, a new opening starts fresh.
+            if shown == "face", let f = face, f.arg == arg || f.savedId == arg { return "face" }
             let f = FaceModel(engine: engine, arg: arg)
             f.shell = self
             face = f
@@ -504,8 +514,7 @@ final class ShellModel {
         plugin?.emit("go", data)
     }
 
-    /** A workout's sheet: native when that part is, else the page's. */
-    /** A workout's sheet; `moments`: at the run's moments on the map (the note after a run, "Just in"). */
+    /** A workout's sheet: native when that part is, else the page's; `moments`: at the run's moments on the map (the note after a run, "Just in"). */
     func openActivity(_ id: String, moments: Bool = false) {
         if NativeParts.isOn("workout") { sheet = .workout(WorkoutModel(engine: engine, id: id, atMoments: moments)) } else { goAction("", extra: ["activity": id]) }
     }

@@ -205,6 +205,8 @@ struct ShoesSection: View {
         } header: { Text("Shoes") } footer: {
             if m.shoes?.isEmpty == true {
                 Text(m.stravaOn ? "Pairs you have on Strava come in with its sync. Most last 500 to 800 km." : "Most last 500 to 800 km.")
+            } else if m.shoes != nil {
+                Text("A run counts to the pair Strava has on it, else by type: racing shoes on fast days, trail shoes on trails, daily shoes for the rest. Change one on its sheet.")
             }
         }
         .task { await m.load() }

@@ -115,7 +115,7 @@ struct NoPlanView: View {
             .padding(20)
             .background(Brand.container, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
             if maker.shown {
-                Live(shell: shell, m: maker)
+                PlanTalk(shell: shell, m: maker)
                 if !maker.running && maker.outcome == "none" {
                     Button { withAnimation(.smooth) { maker.reset() } } label: { Text("Back to the questions").frame(maxWidth: .infinity) }
                         .buttonStyle(.glass)
@@ -167,7 +167,7 @@ struct NoPlanView: View {
 }
 
 /// The coach planning: its steps as they go, what it says, the way into the conversation.
-private struct Live: View {
+struct PlanTalk: View {
     let shell: ShellModel
     let m: PlanMaker
 
@@ -190,7 +190,7 @@ private struct Live: View {
                 }
             }
             if !m.text.isEmpty {
-                Text((try? AttributedString(markdown: m.text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(m.text))
+                Markdown(text: m.text)
             } else if m.outcome == "none" {
                 Text(m.error ?? "No answer from the coach. Try again in a moment.")
             }

@@ -95,7 +95,10 @@ struct SessionSheetView: View {
             .background(Brand.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
         if let n = s.notes { Text(n).font(.body) }
-        if s.strength { strength() }
+        if s.strength { StrengthCard(m: m) { exercise = $0 } }
+        if shell.coach.onWatch("\(s.date):\(s.kind)") {
+            Label("On your watch as a guided workout", systemImage: "watch.analog").font(.subheadline).foregroundStyle(.secondary)
+        }
         if let did = s.did, let id = s.activityId {
             Button {
                 shell.openActivity(id)
@@ -158,37 +161,32 @@ struct SessionSheetView: View {
     }
 
     private func liftWord(_ s: PlanSession) -> String {
-        guard let l = s.lift else { return "Log the sets" }
-        if !l.finished { return "Log the sets" }
+        guard let l = s.lift else { return s.status == "done" ? "Log the sets" : "Start" }
+        if !l.finished { return "Continue" }
         return l.records > 0 ? "Logged · \(l.records) record\(l.records == 1 ? "" : "s")" : "Logged"
     }
+}
 
-    @ViewBuilder private func strength() -> some View {
+/// What a strength session works (the body, drag to turn it), then its exercises in order.
+private struct StrengthCard: View {
+    let m: SessionModel
+    let open: (Routine.Exercise) -> Void
+
+    var body: some View {
         Card {
             Text("What it works").font(.title3.weight(.bold))
             if let r = m.routine {
-                let names = (r.primary + r.secondary).map { r.names[$0] ?? $0 }
-                if !names.isEmpty {
-                    Text(names.joined(separator: ", ")).font(.subheadline).foregroundStyle(.secondary)
+                HStack(spacing: 12) {
+                    if !m.noBody { BodyPictures(frames: m.works, label: "The muscles this session works").frame(width: 150, height: 150) }
+                    WorksText(primary: r.primary, secondary: r.secondary).frame(maxWidth: .infinity, alignment: .leading)
                 }
                 Text("\(r.items.count) exercises").font(.headline).padding(.top, 4)
                 VStack(spacing: 0) {
                     ForEach(Array(r.items.enumerated()), id: \.offset) { i, e in
                         if i > 0 { Divider() }
-                        Button { exercise = e } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(e.name).font(.subheadline.weight(.semibold))
-                                    Text(e.dose).font(.subheadline).foregroundStyle(.secondary)
-                                }
-                                Spacer(minLength: 0)
-                                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-                            }
-                            .padding(.vertical, 10)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(Press())
-                        .foregroundStyle(Color.primary)
+                        Button { open(e) } label: { row(e) }
+                            .buttonStyle(Press())
+                            .foregroundStyle(Color.primary)
                     }
                 }
                 if r.basic {
@@ -198,6 +196,27 @@ struct SessionSheetView: View {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 80)
             }
         }
+    }
+
+    private func row(_ e: Routine.Exercise) -> some View {
+        HStack(spacing: 12) {
+            if !m.noBody {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Brand.well)
+                    if let img = m.thumbs[e.id] { Image(uiImage: img).resizable().scaledToFit() }
+                }
+                .frame(width: 72, height: 60)
+                .accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(e.name).font(.subheadline.weight(.semibold))
+                Text(e.dose).font(.subheadline).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+        }
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
     }
 }
 
@@ -268,9 +287,7 @@ func kindColour(_ kind: String) -> Color {
     case "long": return Brand.fitness
     case "tempo", "hills": return Brand.adaptive(0xD8653B, 0xD8653B)
     case "intervals", "race": return Brand.adaptive(0x5E1D10, 0xF7BC95)
-    case "strength": return Brand.tint
-    // Swims and rides support the running: quiet, like cross-training.
-    case "swim", "ride", "cross": return Brand.adaptive(0x9A8B88, 0x8F8280)
+    // Strength, swims and rides support the running: quiet.
     default: return Brand.adaptive(0x9A8B88, 0x8F8280)
     }
 }

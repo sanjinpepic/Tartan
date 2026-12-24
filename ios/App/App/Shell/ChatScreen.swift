@@ -114,9 +114,15 @@ struct ChatScreen: View {
             "How is my training going?",
             c?.plan != nil ? "Should I change anything this week?" : "Make me a training plan",
             "Was my last run too hard?",
-            c?.goal.map { "Am I on track for \($0.components(separatedBy: " on ").first ?? $0)?" } ?? "What race could I aim for?",
+            c?.goal.map { "Am I on track for \(aim($0))?" } ?? "What race could I aim for?",
             "Why has my easy pace changed?",
         ]
+    }
+
+    /** What the goal is, in a question: the race's name, or the date the plan builds to. */
+    private func aim(_ goal: String) -> String {
+        let building = "Building to "
+        return goal.hasPrefix(building) ? String(goal.dropFirst(building.count)) : goal.components(separatedBy: " on ").first ?? goal
     }
 
     /** The box, above the tab bar, or on the keyboard while typing. */

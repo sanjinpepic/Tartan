@@ -367,6 +367,14 @@ final class SourcesModel {
         }
     }
 
+    /** The code on the PC, read by the camera (the page's scanner, which pairs from there). */
+    func pcScan() {
+        Task {
+            if case .failure(let e) = await engine.rpc("scanPair") { say(e.message) }
+            await fetch()
+        }
+    }
+
     func pcUnpair() {
         Task {
             _ = await engine.rpc("pcUnpair")

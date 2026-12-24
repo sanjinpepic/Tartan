@@ -73,6 +73,12 @@ struct WorkoutSheetView: View {
                 sharing = true
             }
         }
+        // Closing the sheet keeps the note being written.
+        .onDisappear {
+            Task {
+                if let said = await m.keepNote() { shell.say(said) } else if m.hasDraft, let e = m.noteError { shell.say(e) }
+            }
+        }
     }
 }
 
@@ -98,7 +104,7 @@ private struct WorkoutContent: View {
         .padding(.top, 8)
         Flow(spacing: 6) {
             ForEach(sources, id: \.self) { s in
-                Label(Words.source[s] ?? s, systemImage: s == "watch" ? "watch.analog" : s == "strava" ? "figure.run" : s == "phone" ? "iphone" : "folder")
+                Label(Words.source[s] ?? s, systemImage: Words.symbol(s))
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 10).padding(.vertical, 5)
                     .background(Brand.card, in: Capsule())
@@ -110,9 +116,9 @@ private struct WorkoutContent: View {
                     .background(Brand.card, in: Capsule())
             }
         }
+        if let d = w.description { Text(d).font(.body) }
         // What it earned: a new best, the longest run, a race (src/milestones.ts).
         if !m.milestones.isEmpty { MilestoneLines(list: m.milestones) }
-        if let d = w.description { Text(d).font(.body) }
         // The route, and under it what the run's moments say, each tied to its stretch on the map.
         if w.route.count >= 2 || !w.moments.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
@@ -129,8 +135,9 @@ private struct WorkoutContent: View {
         }
         NotesCard(m: m, shell: shell)
         if let a = m.along, !a.km.isEmpty { AlongCard(a: a, run: w.isRun, moments: w.moments, chosen: m.moment) }
-        if w.zones.contains(where: { $0.seconds > 0 }) { ZonesCard(zones: w.zones) }
+        if w.zones.contains(where: { $0.seconds > 0 }) { ZonesCard(w: w) }
         if w.shod && !m.shoes.isEmpty { ShoesRow(m: m, shell: shell) }
+        if !m.worked.isEmpty { WorkedCard(list: m.worked, shell: shell) }
         if !w.splits.isEmpty { SplitsCard(w: w) }
         SourcesCard(w: w)
         if w.toldOnly { RemoveTold(m: m) }
@@ -150,7 +157,7 @@ func whenLine(_ w: Workout) -> String {
     let d = w.startLocal.flatMap { f.date(from: String($0.prefix(19))) } ?? isoInstant(w.start)
     var bits: [String] = []
     if let d {
-        bits.append(d.formatted(.dateTime.weekday(.wide).day().month(.wide).year()))
+        bits.append(thisYear(d) ? d.formatted(.dateTime.weekday(.wide).day().month(.wide)) : d.formatted(.dateTime.weekday(.wide).day().month(.wide).year()))
         bits.append(d.formatted(.dateTime.hour().minute()))
     }
     if let dev = w.device { bits.append(dev) }
@@ -193,7 +200,8 @@ private struct RouteMap: View {
                     .stroke(glowColour(mo), style: glowStyle(mo))
             }
             MapPolyline(coordinates: coords).stroke(Brand.tint, style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
-            if let first = coords.first { Annotation("", coordinate: first) { Circle().fill(Brand.good).frame(width: 12, height: 12).overlay(Circle().stroke(.white, lineWidth: 2)) } }
+            // The start open, the finish filled (green is for what went well).
+            if let first = coords.first { Annotation("", coordinate: first) { Circle().fill(.white).frame(width: 12, height: 12).overlay(Circle().stroke(Brand.tint, lineWidth: 3)) } }
             if let last = coords.last { Annotation("", coordinate: last) { Circle().fill(Brand.tint).frame(width: 12, height: 12).overlay(Circle().stroke(.white, lineWidth: 2)) } }
             ForEach(moments.filter { $0.at != nil }) { mo in
                 Annotation("", coordinate: CLLocationCoordinate2D(latitude: mo.at!.lat, longitude: mo.at!.lon)) {
@@ -361,44 +369,62 @@ struct FinishCard: View {
     let f: Finish
     let m: WorkoutModel
     let shell: ShellModel
+    /** Inside another card (Today's "Just in"): the rows alone, under a small title. */
+    var bare = false
+
+    /** Only a run that was on the plan went against it. */
+    private var title: String { f.plan != nil ? "Against the plan" : "How it compares" }
 
     var body: some View {
-        Section2(title: "Against the plan") {
-            if let p = f.plan {
-                row("checkmark", p.title) {
-                    Text(planLine(p)).font(.subheadline).foregroundStyle(.secondary)
+        if bare {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(title).font(.headline)
+                rows
+            }
+        } else {
+            Section2(title: title) { rows }
+        }
+    }
+
+    @ViewBuilder private var rows: some View {
+        if let p = f.plan {
+            row("checkmark", p.title) {
+                Text(planLine(p)).font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+        if !f.records.isEmpty { records }
+        if let l = f.last {
+            row(l.verdict == "fitter" ? "arrow.up.right" : l.verdict == "harder" ? "arrow.down.right" : "clock.arrow.circlepath", "Against last time") {
+                Text(l.text).font(.subheadline)
+                Text(compareLine(l)).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        if let n = f.next { nextTime(n) }
+    }
+
+    private var records: some View {
+        row("sparkles", f.records.contains { $0.rank == 1 } ? "Records" : "Among your best") {
+            Flow(spacing: 6) {
+                ForEach(Array(f.records.prefix(4).enumerated()), id: \.offset) { _, r in
+                    Text("\(Text("\(Words.rank[safe: r.rank] ?? "") \(Words.distance[r.name] ?? r.name)").fontWeight(.semibold)) \(clock(r.timeS))")
+                        .font(.caption)
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(r.rank == 1 ? Brand.goodContainer : Brand.well, in: Capsule())
                 }
             }
-            if !f.records.isEmpty {
-                row("sparkles", f.records.contains { $0.rank == 1 } ? "Records" : "Among your best") {
-                    Flow(spacing: 6) {
-                        ForEach(Array(f.records.prefix(4).enumerated()), id: \.offset) { _, r in
-                            Text("\(Text("\(Words.rank[safe: r.rank] ?? "") \(Words.distance[r.name] ?? r.name)").fontWeight(.semibold)) \(clock(r.timeS))")
-                                .font(.caption)
-                                .padding(.horizontal, 10).padding(.vertical, 5)
-                                .background(r.rank == 1 ? Brand.goodContainer : Brand.well, in: Capsule())
-                        }
-                    }
-                }
-            }
-            if let l = f.last {
-                row(l.verdict == "fitter" ? "arrow.up.right" : l.verdict == "harder" ? "arrow.down.right" : "clock.arrow.circlepath", "Against last time") {
-                    Text(l.text).font(.subheadline)
-                    Text(compareLine(l)).font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            if let n = f.next {
-                row("sparkles", "Next time: \(dayName(n.date)) \(dateShort(n.date)), \(n.title)") {
-                    Text("\(Text(Words.rule[n.rule] ?? n.rule).fontWeight(.bold).foregroundStyle(ruleColour(n.rule))) \(n.why)").font(.subheadline)
-                    if n.applied { Text("Changed on the plan.").font(.caption).foregroundStyle(.secondary) }
-                    if let s = n.shiftS {
-                        if n.applied {
-                            Button("Undo") { Task { if let said = await m.adjust() { shell.say(said) } } }.font(.subheadline.weight(.semibold)).disabled(m.busy)
-                        } else {
-                            Button("Use it: \(abs(s)) s/km \(s < 0 ? "faster" : "easier")") { Task { if let said = await m.adjust() { shell.say(said) } } }
-                                .buttonStyle(.glass).disabled(m.busy)
-                        }
-                    }
+        }
+    }
+
+    private func nextTime(_ n: Finish.Next) -> some View {
+        row("sparkles", "Next time: \(dayName(n.date)) \(dateShort(n.date)), \(n.title)") {
+            Text("\(Text(Words.rule[n.rule] ?? n.rule).fontWeight(.bold).foregroundStyle(ruleColour(n.rule))) \(n.why)").font(.subheadline)
+            if n.applied { Text("Changed on the plan.").font(.caption).foregroundStyle(.secondary) }
+            if let s = n.shiftS {
+                if n.applied {
+                    Button("Undo") { Task { if let said = await m.adjust() { shell.say(said) } } }.font(.subheadline.weight(.semibold)).disabled(m.busy)
+                } else {
+                    Button("Use it: \(abs(s)) s/km \(s < 0 ? "faster" : "easier")") { Task { if let said = await m.adjust() { shell.say(said) } } }
+                        .buttonStyle(.glass).disabled(m.busy)
                 }
             }
         }
@@ -408,13 +434,16 @@ struct FinishCard: View {
         let nowHr = l.nowHr.map { "\($0)" } ?? "–"
         let thenHr = l.hr.map { "\($0)" } ?? "–"
         let name = l.name.map { " (\($0))" } ?? ""
-        return "Now \(l.nowPace ?? "–") /km at \(nowHr) bpm; \(dayName(l.date)) \(dateShort(l.date))\(name): \(l.pace ?? "–") /km at \(thenHr) bpm"
+        return "\(l.nowPace ?? "–") /km at \(nowHr) bpm, against \(l.pace ?? "–") at \(thenHr) on \(dayName(l.date)) \(dateShort(l.date))\(name)"
     }
 
+    /** "4 of 5 reps on target", with what else the summary says; else the summary. */
     private func planLine(_ p: Finish.PlanDone) -> String {
-        if let t = p.total, t > 1 { return "\(p.onTarget ?? 0) of \(t) reps on target" }
-        if let s = p.summary { return s.hasSuffix(".") ? String(s.dropLast()) : s }
-        return "Done"
+        let summary = p.summary.map { $0.hasSuffix(".") ? String($0.dropLast()) : $0 }
+        guard let t = p.total, t > 1 else { return summary ?? "Done" }
+        let reps = "\(p.onTarget ?? 0) of \(t) reps on target"
+        let more = summary?.replacingOccurrences(of: #"^\d+ of \d+ reps on target;?\s*"#, with: "", options: .regularExpression) ?? ""
+        return more.isEmpty ? reps : "\(reps) · \(more)"
     }
 
     private func ruleColour(_ r: String) -> Color {
@@ -437,13 +466,11 @@ struct FinishCard: View {
     }
 }
 
-/// Your notes on the run, and a new one: a tag and a few words.
+/// Your notes on the run, and a new one: a tag and a few words, kept by themselves (no Save) when
+/// you press done, leave the box or close the sheet.
 private struct NotesCard: View {
     let m: WorkoutModel
     let shell: ShellModel
-    @State private var tag = "note"
-    @State private var text = ""
-    @State private var area: String?
     @State private var adding = false
     @FocusState private var typing: Bool
 
@@ -464,57 +491,85 @@ private struct NotesCard: View {
                 }
                 .accessibilityElement(children: .combine)
             }
-            ForEach(m.notes) { n in
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: tags.first { $0.id == n.tag }?.icon ?? "bookmark").foregroundStyle(n.tag == "niggle" ? Brand.watch : n.tag == "win" ? Brand.good : Color.secondary)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text([tags.first { $0.id == n.tag }?.label ?? "Note", n.area.map(areaName)].compactMap { $0 }.joined(separator: " · ")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                        if !n.text.isEmpty { Text(n.text).font(.subheadline) }
-                    }
-                    Spacer(minLength: 0)
-                    Button { Task { await m.removeNote(n) } } label: { Image(systemName: "xmark").font(.caption.weight(.bold)).foregroundStyle(.secondary) }
-                        .accessibilityLabel("Remove this note")
-                }
-            }
-            if adding {
-                Picker("Kind", selection: $tag) {
-                    ForEach(tags) { t in Text(t.label).tag(t.id) }
-                }
-                .pickerStyle(.segmented)
-                if tag == "niggle" {
-                    Text("Where?").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                    Flow(spacing: 6) {
-                        ForEach(AREAS, id: \.self) { a in
-                            Button(areaName(a)) { area = area == a ? nil : a }
-                                .buttonStyle(.bordered)
-                                .tint(area == a ? Brand.tint : Color.secondary)
-                        }
-                    }
-                }
-                TextField(tags.first { $0.id == tag }?.hint ?? "", text: $text, axis: .vertical)
-                    .lineLimit(1...4)
-                    .textFieldStyle(.roundedBorder)
-                    .focused($typing)
-                    .submitLabel(.done)
-                    .onSubmit { keep() }
+            ForEach(m.notes) { n in note(n) }
+            if let n = m.removed {
                 HStack {
-                    Button("Keep it") { keep() }.buttonStyle(.glassProminent).disabled(text.trimmingCharacters(in: .whitespaces).isEmpty && !(tag == "niggle" && area != nil))
-                    Button("Cancel") { adding = false; text = ""; area = nil }.buttonStyle(.glass)
+                    Text("\(label(n)) removed").font(.subheadline)
+                    Spacer()
+                    Button("Undo") { m.undoRemove() }.font(.subheadline.weight(.semibold))
                 }
-            } else {
-                Button { adding = true; typing = true } label: { Label("Add a note", systemImage: "plus") }.font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                .background(Brand.well, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
+            if m.notes.isEmpty || adding || m.hasDraft {
+                form
+            } else {
+                Button { adding = true } label: { Label("Add a note", systemImage: "plus") }.font(.subheadline.weight(.semibold))
+            }
+            if let e = m.noteError { Text(e).font(.footnote).foregroundStyle(Brand.watch) }
+        }
+    }
+
+    private func label(_ n: RunNote) -> String { tags.first { $0.id == n.tag }?.label ?? "Note" }
+
+    private func note(_ n: RunNote) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: tags.first { $0.id == n.tag }?.icon ?? "bookmark").foregroundStyle(n.tag == "niggle" ? Brand.watch : n.tag == "win" ? Brand.good : Color.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text([label(n), n.area.map(areaName)].compactMap { $0 }.joined(separator: " · ")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                if !n.text.isEmpty { Text(n.text).font(.subheadline) }
+            }
+            Spacer(minLength: 0)
+            Button { m.removeNote(n) } label: {
+                Image(systemName: "xmark").font(.caption.weight(.bold)).foregroundStyle(.secondary).frame(width: 44, height: 32).contentShape(Rectangle())
+            }
+            .accessibilityLabel("Remove this \(label(n).lowercased())")
+        }
+    }
+
+    @ViewBuilder private var form: some View {
+        Picker("Kind", selection: Binding(get: { m.draftTag }, set: { m.draftTag = $0 })) {
+            ForEach(tags) { t in Text(t.label).tag(t.id) }
+        }
+        .pickerStyle(.segmented)
+        if m.draftTag == "niggle" {
+            Text("Where?").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+            Flow(spacing: 6) {
+                ForEach(AREAS, id: \.self) { a in
+                    Button(areaName(a)) { m.draftArea = m.draftArea == a ? nil : a }
+                        .buttonStyle(.bordered)
+                        .tint(m.draftArea == a ? Brand.tint : Color.secondary)
+                }
+            }
+        }
+        TextField(tags.first { $0.id == m.draftTag }?.hint ?? "", text: Binding(get: { m.draft }, set: { write($0) }), axis: .vertical)
+            .lineLimit(1...4)
+            .textFieldStyle(.roundedBorder)
+            .focused($typing)
+            .submitLabel(.done)
+            .onAppear { if adding { typing = true } }
+            .onSubmit { keep() }
+            .onChange(of: typing) { _, on in if !on { keep() } }
+        if m.hasDraft { Text(m.saving ? "Saving…" : "Kept by itself when you're done.").font(.footnote).foregroundStyle(.secondary) }
+    }
+
+    /** As typed; in a field that grows, the keyboard's Done writes a new line: that's done too. */
+    private func write(_ v: String) {
+        if v.hasSuffix("\n") && !m.draft.hasSuffix("\n") {
+            m.draft = String(v.dropLast())
+            typing = false
+        } else {
+            m.draft = String(v.prefix(280))
         }
     }
 
     private func keep() {
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty || (tag == "niggle" && area != nil) else { return }
-        let a = tag == "niggle" ? area : nil
-        let k = tag
+        guard m.hasDraft else { return }
         Task {
-            shell.say(await m.addNote(tag: k, text: t, area: a))
-            text = ""; area = nil; tag = "note"; adding = false
+            if let said = await m.keepNote() {
+                shell.say(said)
+                adding = false
+            }
         }
     }
 }
@@ -533,14 +588,16 @@ private struct AlongCard: View {
         Section2(title: "Along the way") {
             if let p = a.pace { chart(p, colour: Brand.fitness, title: run ? "Pace" : "Speed", say: { run ? "\(clock(Int($0))) /km" : String(format: "%.1f km/h", $0) }, flip: run) }
             if let h = a.hr { chart(h, colour: Brand.fatigue, title: "Heart rate", say: { "\(Int($0)) bpm" }, flip: false) }
-            if let e = a.alt { chart(e, colour: Color.secondary, title: "Elevation", say: { "\(Int($0)) m" }, flip: false) }
+            // At least 20 m from top to bottom, so a flat run looks flat.
+            if let e = a.alt { chart(e, colour: Color.secondary, title: "Elevation", say: { "\(Int($0)) m" }, flip: false, least: 20) }
         }
     }
 
-    @ViewBuilder private func chart(_ v: [Double?], colour: Color, title: String, say: @escaping (Double) -> String, flip: Bool) -> some View {
+    @ViewBuilder private func chart(_ v: [Double?], colour: Color, title: String, say: @escaping (Double) -> String, flip: Bool, least: Double = 0) -> some View {
         let points = v.enumerated().compactMap { i, y in y.map { (i: i, y: $0) } }
         if points.count > 2 {
             let shown = at.flatMap { i in v.indices.contains(i) ? v[i] : nil }
+            let top = (points.map(\.y).min() ?? 0) + least
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     Text(title).font(.subheadline.weight(.semibold))
@@ -555,6 +612,7 @@ private struct AlongCard: View {
                     ForEach(points, id: \.i) { p in
                         LineMark(x: .value("km", a.km[p.i]), y: .value(title, p.y)).foregroundStyle(colour).interpolationMethod(.catmullRom)
                     }
+                    if least > 0 { RuleMark(y: .value(title, top)).foregroundStyle(Color.clear) }
                     if let i = at, a.km.indices.contains(i) {
                         RuleMark(x: .value("km", a.km[i])).foregroundStyle(Color.secondary.opacity(0.5))
                     }
@@ -598,7 +656,17 @@ private struct AlongCard: View {
 
 /// Heart-rate zones: a bar of the shares and the table.
 private struct ZonesCard: View {
-    let zones: [HrZone]
+    let w: Workout
+    private var zones: [HrZone] { w.zones }
+
+    /** Where these zones come from, so an estimate reads as one. */
+    private var from: String? {
+        if w.zonesSource == "your watch", zones.count >= 5 {
+            return "Your watch's zones (Z2 from \(zones[1].lo), Z3 \(zones[2].lo), Z4 \(zones[3].lo), Z5 \(zones[4].lo) bpm), as the Suunto app shows them."
+        }
+        guard let max = w.profileMax, max > 0 else { return nil }
+        return "Zones as % of \(w.zonesSource == "your max heart rate" ? "your" : "an estimated") max heart rate (\(max) bpm); change it in Settings."
+    }
 
     var body: some View {
         let total = max(1, zones.map(\.seconds).reduce(0, +))
@@ -621,6 +689,7 @@ private struct ZonesCard: View {
                     Text(z.seconds < 60 && z.seconds > 0 ? "<1 min" : duration(z.seconds / 60)).font(.subheadline.monospacedDigit()).frame(width: 64, alignment: .trailing)
                 }
             }
+            if let from { Text(from).font(.caption).foregroundStyle(.secondary) }
         }
     }
 }
@@ -636,13 +705,13 @@ private struct ShoesRow: View {
                 Label("Shoes", systemImage: "shoe").font(.headline)
                 Spacer()
                 Menu {
-                    Button { Task { shell.say(await m.pickShoe(nil)) } } label: {
-                        if m.shoe == nil { Label("No shoes counted", systemImage: "checkmark") } else { Text("No shoes counted") }
-                    }
                     ForEach(m.shoes.filter { !$0.retired || $0.id == m.shoe }) { s in
                         Button { Task { shell.say(await m.pickShoe(s.id)) } } label: {
                             if m.shoe == s.id { Label(s.name, systemImage: "checkmark") } else { Text(s.name) }
                         }
+                    }
+                    Button { Task { shell.say(await m.pickShoe(nil)) } } label: {
+                        if m.shoe == nil { Label("No shoes counted", systemImage: "checkmark") } else { Text("No shoes counted") }
                     }
                 } label: {
                     Text(m.shoes.first { $0.id == m.shoe }?.name ?? "No shoes counted").font(.subheadline.weight(.semibold))
@@ -650,6 +719,27 @@ private struct ShoesRow: View {
                 .buttonStyle(.glass)
             }
         }
+    }
+}
+
+/// What it worked: its muscles, shaded by their share of the load (the Body page's model).
+private struct WorkedCard: View {
+    let list: [Worked]
+    let shell: ShellModel
+    @Environment(\.dismiss) private var dismiss
+
+    private var levels: [String: Int] { Dictionary(list.map { ($0.muscle, $0.level) }, uniquingKeysWith: { a, _ in a }) }
+
+    var body: some View {
+        Section2(title: "What it worked") {
+            HStack(spacing: 14) {
+                MuscleMapView(levels: levels, figure: shell.body.figure).frame(width: 140).accessibilityHidden(true)
+                Text(workedWords(list)).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Button("Your body now") { dismiss(); shell.go("you") }.font(.subheadline.weight(.semibold))
+        }
+        // Whose body it is (yours, from Settings) comes with the Body page's data.
+        .onAppear { shell.body.ensure() }
     }
 }
 
@@ -710,40 +800,99 @@ private struct RemoveTold: View {
 private struct SourcesCard: View {
     let w: Workout
 
+    /** A measure in the table: its name, the field Tartan's choice is kept under, and a copy's value in words. */
+    private struct Measure { let label: String; let field: String; let say: (Copy) -> String? }
+
     var body: some View {
         let copies = w.copies.sorted { (Words.order.firstIndex(of: $0.source) ?? 99) < (Words.order.firstIndex(of: $1.source) ?? 99) }
         Section2(title: copies.count > 1 ? "Sources" : "Source") {
             if copies.count > 1 {
-                Text("Matched as one workout. It counts once in your totals.").font(.subheadline)
-                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
-                    GridRow {
-                        Text("")
-                        ForEach(Array(copies.enumerated()), id: \.offset) { _, c in Text(Words.source[c.source] ?? c.source).font(.caption.weight(.semibold)) }
-                    }
-                    row("Distance", "distance_m", copies) { c in c.distanceM.flatMap { $0 > 0 ? String(format: "%.2f km", $0 / 1000) : nil } }
-                    row("Moving time", "moving_s", copies) { c in c.movingS.flatMap { $0 > 0 ? clock(Int($0)) : nil } }
-                    row("Avg heart rate", "avg_hr", copies) { c in c.avgHr.flatMap { $0 > 0 ? "\(Int($0.rounded())) bpm" : nil } }
-                    row("Climb", "elevation_m", copies) { c in c.elevationM.flatMap { $0 > 0 ? "\(Int($0.rounded())) m" : nil } }
-                }
+                Text("Matched as one workout\(apart(copies)). It counts once in your totals.").font(.subheadline)
+                table(copies)
                 Text("Bold: the value Tartan shows. Each number comes from the source that measures it best.").font(.caption).foregroundStyle(.secondary)
             } else {
-                let s = copies.first?.source ?? ""
-                Text(s == "watch" ? "Read straight from the watch." : "Only on \(Words.sourceLong[s] ?? s) so far.").font(.subheadline)
+                Text(only(copies.first?.source ?? "")).font(.subheadline)
             }
         }
     }
 
-    @ViewBuilder private func row(_ label: String, _ field: String, _ copies: [Copy], _ fmt: @escaping (Copy) -> String?) -> some View {
-        let cells = copies.map(fmt)
-        if cells.contains(where: { $0 != nil }) {
+    private func only(_ s: String) -> String {
+        switch s {
+        case "watch": return "Read straight from the watch."
+        case "logged": return "Told to the coach, with no recording."
+        case "phone": return "Recorded on this phone."
+        default: return "Only on \(Words.sourceLong[s] ?? s) so far."
+        }
+    }
+
+    /** Why they matched: ": same sport, started 3 s apart". */
+    private func apart(_ copies: [Copy]) -> String {
+        let starts = copies.compactMap { $0.start.flatMap(isoInstant)?.timeIntervalSince1970 }
+        guard starts.count > 1, let first = starts.min(), let last = starts.max() else { return "" }
+        let s = Int((last - first).rounded())
+        return ": same sport, started " + (s < 1 ? "at the same second" : s < 120 ? "\(s) s apart" : "\(Int((Double(s) / 60).rounded())) min apart")
+    }
+
+    private func pace(_ mps: Double?) -> String? {
+        guard let v = mps, v > 0 else { return nil }
+        return w.isRun ? "\(clock(Int((1000 / v).rounded()))) /km" : String(format: "%.1f km/h", v * 3.6)
+    }
+
+    /** A number above nothing, rounded, with its unit. */
+    private func whole(_ v: Double?, _ unit: String) -> String? {
+        guard let v, v > 0 else { return nil }
+        return "\(Int(v.rounded())) \(unit)"
+    }
+
+    private func time(_ s: Double?) -> String? {
+        guard let s, s > 0 else { return nil }
+        return clock(Int(s))
+    }
+
+    private func km(_ m: Double?) -> String? {
+        guard let m, m > 0 else { return nil }
+        return String(format: "%.2f km", m / 1000)
+    }
+
+    private var measures: [Measure] {
+        [
+            Measure(label: "Distance", field: "distance_m") { km($0.distanceM) },
+            Measure(label: "Moving time", field: "moving_s") { time($0.movingS) },
+            Measure(label: "Total time", field: "elapsed_s") { time($0.elapsedS) },
+            Measure(label: w.isRun ? "Avg pace" : "Avg speed", field: "avg_speed") { pace($0.avgSpeed) },
+            Measure(label: "Avg heart rate", field: "avg_hr") { whole($0.avgHr, "bpm") },
+            Measure(label: "Max heart rate", field: "max_hr") { whole($0.maxHr, "bpm") },
+            Measure(label: "Climb", field: "elevation_m") { whole($0.elevationM, "m") },
+            Measure(label: "Cadence", field: "avg_cadence") { whole($0.cadence, "/min") },
+            Measure(label: "Power", field: "avg_power") { whole($0.power, "W") },
+            Measure(label: "Energy", field: "calories") { whole($0.calories, "kcal") },
+        ]
+    }
+
+    private func table(_ copies: [Copy]) -> some View {
+        let shown = measures.filter { x in copies.contains { x.say($0) != nil } }
+        return Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
             GridRow {
-                Text(label).font(.caption).foregroundStyle(.secondary)
-                ForEach(Array(copies.enumerated()), id: \.offset) { i, c in
-                    Text(cells[i] ?? "–")
-                        .font(.caption.monospacedDigit())
-                        .fontWeight(w.provenance[field] == c.source ? .bold : .regular)
-                        .foregroundStyle(cells[i] == nil ? Color.secondary : Color.primary)
-                }
+                Text("")
+                ForEach(Array(copies.enumerated()), id: \.offset) { _, c in Text(Words.source[c.source] ?? c.source).font(.caption.weight(.semibold)) }
+            }
+            ForEach(shown.indices, id: \.self) { k in
+                row(shown[k].label, copies.map { shown[k].say($0) }, copies.map { w.provenance[shown[k].field] == $0.source })
+            }
+            if let from = w.streamsFrom {
+                row("Map & charts", copies.map { $0.source == from ? "✓" : $0.hasStreams ? "available" : nil }, copies.map { $0.source == from })
+            }
+        }
+    }
+
+    private func row(_ label: String, _ cells: [String?], _ bold: [Bool]) -> some View {
+        GridRow {
+            Text(label).font(.caption).foregroundStyle(.secondary)
+            ForEach(cells.indices, id: \.self) { i in
+                Text(cells[i] ?? "–")
+                    .font(.caption.monospacedDigit())
+                    .fontWeight(bold[i] ? .bold : .regular)
+                    .foregroundStyle(cells[i] == nil ? Color.secondary : Color.primary)
             }
         }
     }

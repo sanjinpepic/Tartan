@@ -196,8 +196,13 @@ struct PcRows: View {
             VStack(alignment: .leading, spacing: 8) {
                 step(1, "On your PC, open Tartan:", "Settings → More → Phone app.")
                 step(2, "Tap Pair a phone.", "It shows a code for 10 minutes. No code there? Tartan on the PC needs to be started for your home network (bun src/cli.ts serve --lan).")
-                step(3, "Type its address and code here.", "Both are under the QR code on the PC.")
+                step(3, "Scan its QR code here,", "or type the address and code under it.")
             }
+            Button { s.pcScan() } label: {
+                Label("Scan the code on your PC", systemImage: "qrcode.viewfinder").font(.headline).frame(maxWidth: .infinity, minHeight: 36)
+            }
+            .buttonStyle(.glassProminent)
+            .disabled(s.busy == "pc")
             LabeledContent("PC address") {
                 TextField("PC address", text: $urls, prompt: Text("192.168.1.20:5173"))
                     .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -293,16 +298,17 @@ private struct BackupSection: View {
 /// (seen and edited before sending), and the activity log to attach. Nothing leaves unless you send it.
 private struct FeedbackSection: View {
     let more: MoreModel
+    @State private var sharing = false
     @Environment(\.openURL) private var openURL
 
     var body: some View {
         Section {
             Button { write() } label: { Label("Write to the developer", systemImage: "paperplane") }
-            if let log = more.log {
-                ShareLink(item: "Tartan \(more.version)\n\n\(log)") { Label("Share the log", systemImage: "square.and.arrow.up") }
-            } else {
-                Button { Task { await more.readLog() } } label: { Label("Share the log", systemImage: "square.and.arrow.up") }
-            }
+            // Read again at each tap, so what goes is the log as it is now.
+            Button { Task { await more.readLog(); sharing = more.log != nil } } label: { Label("Share the log", systemImage: "square.and.arrow.up") }
+                .sheet(isPresented: $sharing) {
+                    LogShare(text: "Tartan \(more.version)\n\n\(more.log ?? "")").ignoresSafeArea().presentationDetents([.medium, .large])
+                }
         } header: { Text("Send feedback") } footer: {
             Text("You see everything before it's sent. The log lists connections, syncs and errors. Have a look before you send it: you choose where it goes.")
         }
@@ -316,6 +322,17 @@ private struct FeedbackSection: View {
         c.queryItems = [URLQueryItem(name: "title", value: ""), URLQueryItem(name: "body", value: body)]
         if let u = c.url { openURL(u) }
     }
+}
+
+/// The phone's share sheet with the log in it.
+private struct LogShare: UIViewControllerRepresentable {
+    let text: String
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [text], applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ c: UIActivityViewController, context: Context) {}
 }
 
 /// More tools: what isn't in use yet (src/in-use.ts; each moves to where it belongs once it's

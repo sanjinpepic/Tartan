@@ -168,10 +168,16 @@ struct IntroScreen: View {
             .onAppear { Launch.ready("sources") }
         SourceRow(icon: .strava, title: "Strava", line: "Your whole history, every stream", done: s.strava?.connected == true,
                   doneLine: s.strava.flatMap { $0.name.isEmpty ? nil : "Connected as \($0.name)" } ?? "Connected") { flow = "strava" }
-        SourceRow(icon: .symbol("watch.analog"), title: "Your watch", line: "Straight off your wrist, over Bluetooth", done: s.watch?.connected == true,
-                  doneLine: s.watch.flatMap { $0.name.isEmpty ? nil : "Connected to \($0.name)" } ?? "Connected") { flow = "watch" }
+        SourceRow(icon: .symbol("watch.analog"), title: "Your watch", line: "Straight off your wrist, over Bluetooth", done: s.watch?.connected == true || s.watch?.brand == "garmin",
+                  doneLine: watchLine(s.watch)) { flow = "watch" }
         SourceRow(icon: .symbol("chart.bar.xaxis"), title: "intervals.icu", line: "Garmin, Coros, Polar, Wahoo, Zwift: a key, no app", done: s.icu?.connected == true,
                   doneLine: s.icu?.name.map { "Connected as \($0)" } ?? "Connected") { flow = "icu" }
+    }
+
+    /** The watch once it's yours, by its name (a Garmin's from Garmin Connect). */
+    private func watchLine(_ w: WatchNow?) -> String {
+        let name = (w?.brand == "garmin" ? w?.brandName : w?.name) ?? ""
+        return name.isEmpty ? "Connected" : "Connected to \(name)"
     }
 
     /** Apple Health once on: coming in, how many, or that it showed none. */

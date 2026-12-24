@@ -183,7 +183,7 @@ struct SourcesGroup: View {
                 .disabled(s.busy == "watch")
             }
             if let w, w.logbook || (!w.connected && w.noFileAccess) {
-                Text("This watch hands over workouts from its logbook, the way the Suunto app syncs them. Only workouts the Suunto app hasn't synced yet are there, so Tartan reads them first when it can; it never marks them as synced.")
+                Text("This watch hands over workouts from its logbook, the way the Suunto app syncs them. Only workouts the Suunto app hasn't synced yet are there, so Tartan reads them first when it can; it never marks them as synced, so the Suunto app still gets every one.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             if let j = w?.job {
@@ -304,10 +304,13 @@ struct PlanWatchSection: View {
     @State private var busy: String?
     @State private var line: String?
 
+    /** A Garmin gets the plan in Tartan's watch app, by itself. */
+    private var garmin: Bool { shell.sources.watch?.brand == "garmin" }
+
     var body: some View {
         let icu = out?["intervals"]
         Section {
-            ForEach(Array([("suunto", "Suunto", "Over Bluetooth, as guided workouts."),
+            ForEach(Array([("suunto", garmin ? "Garmin" : "Suunto", garmin ? "Tartan's watch app, by itself." : "Over Bluetooth, as guided workouts."),
                            ("intervals", "Garmin and others", "Through intervals.icu, which passes it to your watch's account."),
                            ("files", "Any watch", "The week as .fit files, to open in your watch's app.")].enumerated()), id: \.offset) { _, c in
                 Button {
@@ -335,7 +338,9 @@ struct PlanWatchSection: View {
                 }
             case "files": act("Save", "files")
             default:
-                Text("The Coach tab sends the coming week; Settings → Watch has the reminders on it.").font(.footnote).foregroundStyle(.secondary)
+                if !garmin && shell.inUse.watch {
+                    Text("The Coach tab sends the coming week; Settings → Watch has the reminders on it.").font(.footnote).foregroundStyle(.secondary)
+                }
             }
             if dest != "intervals" && icu?["on"].bool == true {
                 HStack {

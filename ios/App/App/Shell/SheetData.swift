@@ -95,7 +95,7 @@ func parseReview(_ json: String) -> Review? {
 
 /// A strength routine (rpc:routine): its exercises and what they work.
 struct Routine {
-    struct Exercise: Identifiable { let id: String; let name: String; let kind: String; let equipment: String?; let dose: String; let cues: [String]; let why: String }
+    struct Exercise: Identifiable { let id: String; let name: String; let kind: String; let equipment: String?; let dose: String; let cues: [String]; let why: String; var primary: [String] = []; var secondary: [String] = [] }
     let basic: Bool
     let primary: [String]
     let secondary: [String]
@@ -110,7 +110,7 @@ func parseRoutine(_ json: String) -> Routine? {
     for (k, v) in r["names"].object ?? [:] { if let s = v as? String { names[k] = s } }
     return Routine(
         basic: r["basic"].bool, primary: r["primary"].strings, secondary: r["secondary"].strings, names: names,
-        items: r["items"].array.map { Routine.Exercise(id: $0["id"].text, name: $0["name"].text, kind: $0["kind"].text, equipment: $0["equipment"].str, dose: $0["dose"].text, cues: $0["cues"].strings, why: $0["why"].text) }
+        items: r["items"].array.map { Routine.Exercise(id: $0["id"].text, name: $0["name"].text, kind: $0["kind"].text, equipment: $0["equipment"].str, dose: $0["dose"].text, cues: $0["cues"].strings, why: $0["why"].text, primary: $0["primary"].strings, secondary: $0["secondary"].strings) }
     )
 }
 
@@ -127,6 +127,9 @@ struct Copy {
     let avgHr: Double?
     let maxHr: Double?
     let elevationM: Double?
+    let cadence: Double?
+    let power: Double?
+    let calories: Double?
     let hasStreams: Bool
 }
 
@@ -163,6 +166,9 @@ struct Workout {
     let streamsFrom: String?
     let zones: [HrZone]
     let load: Effort?
+    /** Where the zones come from ("your watch", "your max heart rate" or an estimate), and that max. */
+    var zonesSource: String? = nil
+    var profileMax: Int? = nil
     /** The weather it was done in, when known (outdoors). */
     var weather: Wx? = nil
     /** Runs: a few pointers on the route, found by rules (src/run-moments.ts); often none. In route order. */
@@ -240,7 +246,8 @@ func parseWorkout(_ json: String) -> Workout? {
         pace: a["avg_pace_min_km"].str, speedKmh: a["avg_speed_kmh"].num, calories: a["calories"].num, feeling: a["feeling"].num.map { Int($0.rounded()) },
         copies: a["copies"].array.map { c in
             Copy(source: c["source"].text, start: c["start"].str, distanceM: c["distance_m"].num, movingS: c["moving_s"].num, elapsedS: c["elapsed_s"].num,
-                 avgSpeed: c["avg_speed"].num, avgHr: c["avg_hr"].num, maxHr: c["max_hr"].num, elevationM: c["elevation_m"].num, hasStreams: c["has_streams"].bool)
+                 avgSpeed: c["avg_speed"].num, avgHr: c["avg_hr"].num, maxHr: c["max_hr"].num, elevationM: c["elevation_m"].num,
+                 cadence: c["avg_cadence"].num, power: c["avg_power"].num, calories: c["calories"].num, hasStreams: c["has_streams"].bool)
         },
         provenance: prov,
         splits: a["splits_metric"].array.map { Split(n: $0["split"].int ?? 0, speed: $0["average_speed"].num, hr: $0["average_heartrate"].num, elev: $0["elevation_difference"].num) },
@@ -248,6 +255,7 @@ func parseWorkout(_ json: String) -> Workout? {
         streamsFrom: v["streams"]["from"].str,
         zones: v["zones"].array.map { z in HrZone(zone: z["zone"].int ?? 0, name: z["name"].text, seconds: z["seconds"].num ?? 0, lo: z["bpm"].array.first?.int ?? 0, hi: z["bpm"].array.dropFirst().first?.int ?? 0) },
         load: load.object != nil ? Effort(load: load["load"].num ?? 0, estimated: load["estimated"].bool, label: load["label"].text, rank: load["rank"].str) : nil,
+        zonesSource: v["profile"]["zones_source"].str, profileMax: v["profile"]["max_hr"].num.map { Int($0.rounded()) },
         weather: parseWx(a["weather"]),
         moments: parseRunMoments(v["moments"].array, latlng: latlng, distance: distance)
     )
@@ -280,6 +288,20 @@ func parseFinish(_ json: String) -> Finish? {
     return out.empty ? nil : out
 }
 
+/// What a workout worked: a muscle, how much on the body's scale (0 to 4) and its share of the load (GET /api/body/workout).
+struct Worked: Identifiable { let muscle: String; let level: Int; let share: Double; var id: String { muscle } }
+
+/** "Mostly calves, quads and glutes; some shins." */
+func workedWords(_ list: [Worked]) -> String {
+    func words(_ ms: [Worked]) -> String {
+        let n = ms.map { muscleName($0.muscle).lowercased() }
+        guard n.count > 1, let last = n.last else { return n.first ?? "" }
+        return n.dropLast().joined(separator: ", ") + " and " + last
+    }
+    let top = Array(list.filter { $0.share >= 0.5 }.prefix(4)), rest = Array(list.filter { $0.share < 0.5 }.prefix(3))
+    return rest.isEmpty ? "Mostly \(words(top))." : "Mostly \(words(top)); some \(words(rest))."
+}
+
 struct RunNote: Identifiable, Equatable { let id: String; let tag: String; let text: String; let area: String? }
 struct Shoe: Identifiable { let id: String; let name: String; let retired: Bool }
 
@@ -291,9 +313,21 @@ func parseNotes(_ j: J) -> [RunNote] {
 enum Words {
     static let rule = ["faster": "Faster", "easier": "Easier", "hold": "Same again", "on target": "Right on", "slow down": "Slow down"]
     static let rank = ["", "Best", "2nd best", "3rd best"]
-    static let distance = ["400m": "400 m", "1k": "1 km", "1 mile": "Mile", "5k": "5 km", "10k": "10 km", "15k": "15 km", "Half-Marathon": "half marathon", "30k": "30 km", "Marathon": "Marathon"]
+    static let distance = ["400m": "400 m", "1k": "1 km", "1 mile": "mile", "5k": "5 km", "10k": "10 km", "15k": "15 km", "Half-Marathon": "half marathon", "30k": "30 km", "Marathon": "marathon"]
     static let source = ["watch": "Watch", "strava": "Strava", "health": "Health", "intervals": "intervals.icu", "phone": "Phone", "suunto-cloud": "Cloud", "logged": "Told"]
     static let sourceLong = ["watch": "Watch", "strava": "Strava", "health": "Health app", "intervals": "intervals.icu", "phone": "Recorded on this phone", "suunto-cloud": "Suunto cloud export", "logged": "Told to the coach"]
+    /** Each source's mark, as the web's badges have them. */
+    static func symbol(_ source: String) -> String {
+        switch source {
+        case "watch": return "watch.analog"
+        case "strava": return "figure.run"
+        case "health": return "heart.fill"
+        case "intervals": return "chart.bar.xaxis"
+        case "phone": return "iphone"
+        case "logged": return "ellipsis.bubble"
+        default: return "folder"
+        }
+    }
     static let order = ["watch", "strava", "health", "intervals", "phone", "suunto-cloud", "logged"]
     static let verdict = ["on target": "On target", "fast": "Fast", "slow": "Slow", "high": "High", "low": "Low", "no data": "No data", "not done": "Not done", "done": "Done"]
 }

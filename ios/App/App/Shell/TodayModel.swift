@@ -19,6 +19,8 @@ final class TodayModel {
     var failed = false
     var check: Check?
     var vitals: Vitals?
+    /** The run just in, for how it finished (its sheet's model, with only that read). */
+    var justIn: WorkoutModel?
     var raceWeek: RaceWeek?
     /** Anxiety before and after a run, when that's on (Anxiety.swift). */
     var anxious: Anxious?
@@ -101,6 +103,14 @@ final class TodayModel {
             if Launch.open == "choices" && c.choices != nil { Launch.ready("choices") }
         }
         if let json = readiness { vitals = parseVitals(json) }
+        // Just back from a run: how it went against the plan and last time, as its sheet has it.
+        if let l = view.last, l.justIn {
+            let m = WorkoutModel(engine: engine, id: l.id)
+            await m.loadFinish()
+            justIn = m
+        } else {
+            justIn = nil
+        }
         if let json = await ax, let a = parseAnxious(json) { anxious = a }
         if let race = view.race, let d = race.daysToGo, (0...7).contains(d) {
             let key = jsonText(race.json)
@@ -155,7 +165,7 @@ final class TodayModel {
             shoesShown = true
             let n = strava.count
             let names = strava.map { "\($0["name"].text) (\(Int(($0["km"].num ?? 0).rounded())) km)" }.joined(separator: ", ")
-            return ShoesNote(title: n == 1 ? "Found your pair from Strava" : "Found \(n) pairs from Strava",
+            return ShoesNote(title: n == 1 ? "Found your pair from Strava" : "Found your \(n) pairs from Strava",
                              text: "\(names). Runs count to them from now on, and Today says when one is close to done.",
                              go: "See them", quiet: "OK", key: "shoesFound")
         }

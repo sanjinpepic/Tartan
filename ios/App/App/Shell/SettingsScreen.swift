@@ -71,6 +71,7 @@ private struct TrainingGroup: View {
     @State private var workouts = ""
     @State private var long = ""
     @State private var race = 0
+    @State private var other = ""
     @State private var raceName = ""
     @State private var raceDate = Date()
     @State private var hasDate = false
@@ -78,44 +79,76 @@ private struct TrainingGroup: View {
     @State private var maxHr = ""
     @State private var restHr = ""
     @State private var sex = ""
-    @State private var loaded = false
+    /** What's typed came from what's there (the targets, the heart rate): until then nothing is saved over it. */
+    @State private var targetsIn = false
+    @State private var heartIn = false
     @State private var calendars: [(id: String, title: String)] = []
 
-    private let races: [(String, Double)] = [("None", 0), ("5 km", 5), ("10 km", 10), ("Half marathon", 21.0975), ("Marathon", 42.195)]
+    private let races: [(String, Double)] = [("None", 0), ("5 km", 5), ("10 km", 10), ("Half marathon", 21.0975), ("Marathon", 42.195), ("Other", -1)]
     private let presets = [("Before work", "06:30"), ("Lunch", "12:00"), ("After work", "18:00"), ("Evening", "20:00")]
     private let days = [("mon", "Monday"), ("tue", "Tuesday"), ("wed", "Wednesday"), ("thu", "Thursday"), ("fri", "Friday"), ("sat", "Saturday"), ("sun", "Sunday")]
     private let leads = [(15, "15 min"), (30, "30 min"), (60, "1 hour"), (120, "2 hours")]
     private let avoidKinds = [("ice", "Ice and snow"), ("rain", "Heavy rain"), ("wind", "Strong wind"), ("cold", "Cold"), ("heat", "Heat"), ("dark", "The dark")]
     private let badWeatherSaid = ["run": "Running in any weather.", "swim": "A swim on bad-weather days.", "ride": "A ride on bad-weather days.", "treadmill": "The treadmill on bad-weather days."]
 
-    var body: some View {
+    /** "Other": a race of a distance of its own. */
+    private var otherRace: Bool { race == races.count - 1 }
+    /** The race's km: a preset's, or what's typed; nil for none (or nothing typed yet). */
+    private var raceKm: Double? {
+        let v = otherRace ? number(other) ?? 0 : races[race].1
+        return v > 0 ? v : nil
+    }
+    private var canSaveTargets: Bool { targetsIn && (target.isEmpty || parseTime(target) != nil) && (race == 0 || raceKm != nil) }
+
+    private var targetsSection: some View {
         Section {
             field("Weekly distance", $km, "km")
             field("Workouts a week", $workouts, "")
             field("Long run", $long, "km")
             Picker("Race", selection: $race) { ForEach(Array(races.enumerated()), id: \.offset) { i, r in Text(r.0).tag(i) } }
             if race > 0 {
+                if otherRace { field("Race distance (km)", $other, "") }
                 TextField("Race name (optional)", text: $raceName)
                 Toggle("Race day", isOn: $hasDate)
                 if hasDate { DatePicker("Date", selection: $raceDate, in: Date()..., displayedComponents: .date) }
                 field("Target time", $target, "h:mm:ss", number: false)
             }
-            Button("Save targets") { Task { await saveTargets() } }.disabled(parseTime(target) == nil && !target.isEmpty)
-        } header: { Text("Targets") } footer: { Text("Today and Progress measure your weeks against them; the plan builds to your race.") }
-        if let p = m.profile {
-            Section {
-                field("Max", $maxHr, "bpm")
-                field("Resting", $restHr, "bpm")
-                Picker("Sex", selection: $sex) { Text("Not set").tag(""); Text("Male").tag("M"); Text("Female").tag("F") }
-                Button("Save heart rate") {
-                    let own = p.maxSource == "set by you" || Int(maxHr) != p.maxHr
-                    Task { await m.saveProfile(max: own ? Int(maxHr) : nil, rest: Int(restHr) ?? p.restHr, sex: sex.isEmpty ? nil : sex) }
-                }
-                if p.canUseWatch {
-                    Button("Use my watch's zones") { Task { await m.useWatchZones(rest: Int(restHr) ?? p.restHr, sex: sex.isEmpty ? nil : sex) } }
-                }
-            } header: { Text("Heart rate") } footer: { Text(p.fromWatch ? "Zones come from your watch." : "Max: \(p.maxSource). Sex is for effort scores and the exercise figures.") }
+            Button("Save targets") { Task { await saveTargets() } }.disabled(!canSaveTargets)
+        } header: { Text("Targets") } footer: {
+            Text("Today and Progress measure your weeks against them; the plan builds to your race." + (m.planTitle != nil ? " While your plan runs, it sets each week's km." : ""))
         }
+        .onAppear { if !targetsIn { fillTargets() } }
+        .onChange(of: m.goals) { fillTargets() }
+    }
+
+    private func heartSection(_ p: SettingsModel.Profile) -> some View {
+        Section {
+            field("Max", $maxHr, "bpm")
+            field("Resting", $restHr, "bpm")
+            Picker("Sex", selection: $sex) { Text("Not set").tag(""); Text("Male").tag("M"); Text("Female").tag("F") }
+            Button("Save heart rate") {
+                let own = p.maxSource == "set by you" || Int(maxHr) != p.maxHr
+                Task { await m.saveProfile(max: own ? Int(maxHr) : nil, rest: Int(restHr) ?? p.restHr, sex: sex.isEmpty ? nil : sex) }
+            }
+            .disabled(!heartIn || (!maxHr.isEmpty && Int(maxHr) == nil))
+            if p.canUseWatch {
+                Button("Use my watch's zones") { Task { await m.useWatchZones(rest: Int(restHr) ?? p.restHr, sex: sex.isEmpty ? nil : sex) } }
+                    .disabled(!heartIn)
+            }
+        } header: { Text("Heart rate") } footer: { Text(zonesFrom(p) + " Sex is for effort scores and the exercise figures.") }
+        .onAppear { if !heartIn { fillHeart() } }
+        .onChange(of: m.profile) { fillHeart() }
+    }
+
+    /** Where the zones come from (Android's line). */
+    private func zonesFrom(_ p: SettingsModel.Profile) -> String {
+        guard p.fromWatch, p.limits.count >= 4 else { return "Heart-rate zones and effort scores use these. Max heart rate is \(p.maxSource)." }
+        return "Zones come from your watch: Z2 from \(p.limits[0]), Z3 \(p.limits[1]), Z4 \(p.limits[2]), Z5 \(p.limits[3]) bpm. Max heart rate is \(p.maxSource). Setting your own max here uses % of it instead."
+    }
+
+    var body: some View {
+        targetsSection
+        if let p = m.profile { heartSection(p) }
         if let t = m.times {
             Section {
                 timeRow("Weekdays", t.weekday) { v in Task { await m.saveTimes(["weekday": v], ok: "Weekday sessions at \(v).") } }
@@ -247,26 +280,42 @@ private struct TrainingGroup: View {
             if m.planTitle != nil { Text("The CSV has one row per session with its date, target and how it went. Resetting keeps the old plan in your data folder and the sessions you ticked off.") }
         }
         ShoesSection(shell: shell)
-        .onAppear(perform: fill)
-        .onChange(of: m.goals?.weeklyKm) { fill() }
     }
 
-    private func fill() {
-        guard !loaded, let g = m.goals else { return }
-        loaded = true
+    private func number(_ s: String) -> Double? { Double(s.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")) }
+
+    /** The targets as they're kept, when they arrive or change. */
+    private func fillTargets() {
+        guard let g = m.goals else { return }
+        targetsIn = true
         km = g.weeklyKm.map(one) ?? ""
         workouts = g.weeklyWorkouts.map(String.init) ?? ""
         long = g.longRunKm.map(one) ?? ""
-        if let r = g.raceKm { race = races.firstIndex { abs($0.1 - r) < 0.3 } ?? 0 }
+        race = 0
+        other = ""
+        if let r = g.raceKm {
+            let known = races.firstIndex { $0.1 > 0 && abs($0.1 - r) < 0.05 }
+            race = known ?? races.count - 1
+            // As it's kept: 26.65 stays 26.65.
+            if known == nil { other = String(format: "%g", r) }
+        }
         raceName = g.raceName ?? ""
+        hasDate = false
         if let d = g.raceDate.flatMap(dateOf) { raceDate = d; hasDate = true }
         target = g.raceTarget.map(clock) ?? ""
-        if let p = m.profile { maxHr = "\(p.maxHr)"; restHr = "\(p.restHr)"; sex = p.sex ?? "" }
+    }
+
+    private func fillHeart() {
+        guard let p = m.profile else { return }
+        heartIn = true
+        maxHr = "\(p.maxHr)"
+        restHr = "\(p.restHr)"
+        sex = p.sex ?? ""
     }
 
     private func saveTargets() async {
-        let g = SettingsModel.Goals(weeklyKm: Double(km.replacingOccurrences(of: ",", with: ".")), weeklyWorkouts: Int(workouts), longRunKm: Double(long.replacingOccurrences(of: ",", with: ".")),
-                                    raceKm: race > 0 ? races[race].1 : nil, raceName: race > 0 && !raceName.isEmpty ? raceName : nil,
+        let g = SettingsModel.Goals(weeklyKm: number(km), weeklyWorkouts: Int(workouts), longRunKm: number(long),
+                                    raceKm: raceKm, raceName: race > 0 && !raceName.isEmpty ? raceName : nil,
                                     raceDate: race > 0 && hasDate ? isoDay(raceDate) : nil, raceTarget: race > 0 ? parseTime(target) : nil)
         await m.saveGoals(g)
     }
@@ -365,26 +414,24 @@ private struct CoachGroup: View {
                 .buttonStyle(.borderless)
                 .padding(.vertical, 6)
         } header: { Text(shell.coachSetup.setup?.canAnswer == true ? "Coach settings" : "Set up your coach") }
-        if m.planTitle != nil {
-            Section {
-                ForEach(Array([("ask", "Ask me every time", "Every change waits for your OK on the Coach tab."),
-                               ("small", "Small changes go straight in", "A session moved within its week, up to a quarter shorter or longer, paces by up to 10 s/km. New or dropped sessions and bigger changes wait for your OK."),
-                               ("auto", "My coach decides", "The coach changes the plan itself; you see what changed and why, and can undo it for a week.")].enumerated()), id: \.offset) { _, c in
-                    Button { Task { await m.setApproval(c.0) } } label: {
-                        HStack(alignment: .top, spacing: 12) {
-                            Image(systemName: m.approval == c.0 ? "checkmark.circle.fill" : "circle").font(.title3)
-                                .foregroundStyle(m.approval == c.0 ? Brand.tint : Color.secondary)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(c.1)
-                                Text(c.2).font(.footnote).foregroundStyle(.secondary)
-                            }
+        Section {
+            ForEach(Array([("ask", "Ask me every time", "Every change waits for your OK on the Coach tab."),
+                           ("small", "Small changes go straight in", "A session moved within its week, up to a quarter shorter or longer, paces by up to 10 s/km. New or dropped sessions and bigger changes wait for your OK."),
+                           ("auto", "My coach decides", "The coach changes the plan itself; you see what changed and why, and can undo it for a week.")].enumerated()), id: \.offset) { _, c in
+                Button { Task { await m.setApproval(c.0) } } label: {
+                    HStack(alignment: .top, spacing: 12) {
+                        Image(systemName: m.approval == c.0 ? "checkmark.circle.fill" : "circle").font(.title3)
+                            .foregroundStyle(m.approval == c.0 ? Brand.tint : Color.secondary)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(c.1)
+                            Text(c.2).font(.footnote).foregroundStyle(.secondary)
                         }
                     }
-                    .foregroundStyle(Color.primary)
-                    .accessibilityAddTraits(m.approval == c.0 ? .isSelected : [])
                 }
-            } header: { Text("Plan changes") } footer: { Text("Days behind you are never changed, and the app lists every change itself, whatever the coach says about it.") }
-        }
+                .foregroundStyle(Color.primary)
+                .accessibilityAddTraits(m.approval == c.0 ? .isSelected : [])
+            }
+        } header: { Text("Plan changes") } footer: { Text("Days behind you are never changed, and the app lists every change itself, whatever the coach says about it.") }
         Section {
             Toggle(isOn: Binding(get: { m.weekly }, set: { v in Task { await m.setWeekly(v) } })) {
                 VStack(alignment: .leading, spacing: 2) {

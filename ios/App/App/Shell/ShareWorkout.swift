@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 import MapKit
 import PhotosUI
+import AVFoundation
 
 /// A workout's share picture (Android's ShareCard.workout and ShareWorkout.kt are the reference):
 /// 1080 × 1350, the route big at the top, then the name and day, distance, time, pace (or speed)
@@ -227,8 +228,9 @@ struct WorkoutPicture: View {
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd"
         f.timeZone = TimeZone(identifier: "UTC")
-        guard let d = f.date(from: String((w.startLocal ?? w.start).prefix(10))) else { return String(w.start.prefix(10)) }
-        return d.formatted(Date.FormatStyle(timeZone: TimeZone(identifier: "UTC")!).weekday(.wide).day().month(.wide))
+        guard let d = f.date(from: String(localStart(w.startLocal, w.start).prefix(10))) else { return String(w.start.prefix(10)) }
+        let style = Date.FormatStyle(timeZone: TimeZone(identifier: "UTC")!).weekday(.wide).day().month(.wide)
+        return d.formatted(thisYear(d) ? style : style.year())
     }
 }
 
@@ -250,6 +252,7 @@ struct ShareWorkoutSheet: View {
     @State private var maps: [Bool: CardStreets] = [:]
     @State private var loading = false
     @State private var mapFailed = false
+    @State private var noCamera = false
     @State private var picture: UIImage?
     @Environment(\.dismiss) private var dismiss
 
@@ -295,13 +298,16 @@ struct ShareWorkoutSheet: View {
                                 Label(photo == nil ? "Choose a photo" : "Another photo", systemImage: "photo").frame(maxWidth: .infinity)
                             }
                             if camera {
-                                Button { shooting = true } label: {
+                                Button { shoot() } label: {
                                     Label("Take a photo", systemImage: "camera").frame(maxWidth: .infinity)
                                 }
                             }
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.large)
+                        if noCamera {
+                            Text("Tartan can't use the camera. You can allow it in the phone's settings.").font(.subheadline).foregroundStyle(.secondary).padding(.horizontal, 4)
+                        }
                     }
                     if let p = picture {
                         let image = Image(uiImage: p)
@@ -377,6 +383,15 @@ struct ShareWorkoutSheet: View {
             picking = true
         } else {
             bg = next
+        }
+    }
+
+    /** The camera, asked for the first time; refused, the sheet says where to allow it. */
+    private func shoot() {
+        Task {
+            let ok = await AVCaptureDevice.requestAccess(for: .video)
+            noCamera = !ok
+            shooting = ok
         }
     }
 

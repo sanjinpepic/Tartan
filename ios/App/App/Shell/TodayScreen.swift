@@ -180,7 +180,7 @@ struct TodayCards: View {
         let first = !today.settled
         if t.sample { SampleBanner { Task { _ = await shell.engine.rpc("demo", ["op": "leave"]) } }.settleIn(0, on: first) }
         // One thing leads, by the moment: just back from a run, how it went.
-        if justIn, let last = t.last { LastCard(last: last, shell: shell).settleIn(1, on: first) }
+        if justIn, let last = t.last { LastCard(last: last, shell: shell, m: today.justIn).settleIn(1, on: first) }
         // How anxious you feel, when you've asked the coach to ask: after a run by the run, before one by the session.
         if let a = today.anxious, a.shows, a.isAfter { AnxietyAskCard(v: a, today: today).settleIn(1, on: first) }
         // A new milestone: one quiet card, the most notable first, for a couple of days. Put away,
@@ -218,7 +218,7 @@ struct TodayCards: View {
             }
         }
         WeekCard(w: t.week) { shell.goThisWeek() }.settleIn(7, on: first)
-        MoreToday(open: today.moreOpen, inside: inside(justIn: justIn, worth: worth.count)) {
+        MoreToday(open: today.moreOpen, inside: inside(justIn: justIn, worth: min(4, worth.count))) {
             withAnimation(Motion.settle) { today.moreOpen.toggle() }
         }
         .settleIn(8, on: first)

@@ -10,15 +10,21 @@ struct CoachScreen: View {
     let shell: ShellModel
     let coach: CoachModel
     @State private var lifeOpen = false
+    /** Where the plan goes for the watch (Settings → Sources → Plan on your watch). */
+    @AppStorage("tartan.plan.dest") private var dest = "suunto"
+
+    /** No plan yet, or the last one has ended (and nothing new is waiting): making one. */
+    private func planless(_ c: Coach) -> Bool { c.intake != nil && (c.plan == nil || (c.ended && c.proposal == nil)) }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    // No plan yet, or the last one has ended (and nothing new is waiting): making one.
-                    if let c = coach.data, c.intake != nil, c.plan == nil || (c.ended && c.proposal == nil) {
+                    if let c = coach.data, planless(c) {
                         NoPlanView(shell: shell, coach: c, maker: coach.maker)
                     } else if let c = coach.data, let p = c.plan {
+                        // The plan just made: what the coach said about it stays until you leave the tab.
+                        if !coach.maker.text.isEmpty { PlanTalk(shell: shell, m: coach.maker) }
                         Text("Plan updated \(ago(p.updated)) · \(c.weeks.count) week\(c.weeks.count == 1 ? "" : "s")")
                             .font(.subheadline.weight(.medium)).foregroundStyle(.secondary).padding(.horizontal, 4)
                         content(c, p)
@@ -52,16 +58,19 @@ struct CoachScreen: View {
                 if let c = coach.data { LifeSheet(today: c.today, ill: c.ill, coach: coach) }
             }
         }
+        // A plan that goes to intervals.icu or as files: how it stands there now.
+        .task(id: dest) { if dest != "suunto" { await coach.readOut() } }
+        .onDisappear { if let c = coach.data, !planless(c) { coach.maker.reset() } }
     }
 
     /** Ask your coach (or, without a key, the offer of one: never a wall), floating above the tab bar. */
     @ViewBuilder private var askBar: some View {
-        if let c = coach.data, c.plan != nil {
+        if let c = coach.data, planless(c) ? c.ready : c.plan != nil {
             Group {
                 if c.ready {
-                    Button { chat(c.plan?.conversation) } label: {
+                    Button { chat(planless(c) ? nil : c.plan?.conversation) } label: {
                         HStack {
-                            Text("Ask your coach or change the plan").foregroundStyle(.secondary).lineLimit(1)
+                            Text(planless(c) ? "Or just ask your coach anything" : "Ask your coach or change the plan").foregroundStyle(.secondary).lineLimit(1)
                             Spacer(minLength: 8)
                             Image(systemName: "arrow.up").font(.body.weight(.bold)).foregroundStyle(Brand.onTint)
                                 .frame(width: 36, height: 36).background(Brand.tint, in: Circle())
@@ -115,8 +124,7 @@ struct CoachScreen: View {
             .buttonStyle(.glass)
             .fixedSize()
         }
-        // The coming week on a Suunto, with a watch in use (src/in-use.ts).
-        if shell.inUse.watch { WatchLine(coach: coach) }
+        WatchLine(coach: coach, shell: shell, dest: dest)
         if coach.whole {
             WholePlan(c: c, shell: shell)
             changes(c)
@@ -171,53 +179,117 @@ struct CoachScreen: View {
     }
 }
 
-/// The coming week on the watch: how many sessions are on it, and Send.
+/// The Coach tab's one quiet line about the watch (Android's CoachPlanOut.kt): the coming week where
+/// the plan goes (Settings → Sources → Plan on your watch), and the one thing to do.
 private struct WatchLine: View {
     let coach: CoachModel
+    let shell: ShellModel
+    let dest: String
+
+    /** How it stands in a few words, whether it's all there, and the button: what it says and does. */
+    private struct Out { let line: String; let done: Bool; let button: String; let op: String }
 
     var body: some View {
-        if let s = coach.watch, s["canBluetooth"].bool, let want = s["wanted"].int, want > 0 {
-            let on = s["onWatch"].int ?? 0
+        if let o = out {
             HStack(spacing: 8) {
-                Image(systemName: on >= want ? "checkmark" : "watch.analog").foregroundStyle(on >= want ? Brand.good : Color.secondary)
-                Text("On your watch: \(on) of \(want)").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                Image(systemName: o.done ? "checkmark" : "watch.analog").foregroundStyle(o.done ? Brand.good : Color.secondary)
+                Text(o.line).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 Spacer(minLength: 8)
                 if coach.busy == "watch" {
                     ProgressView()
                 } else {
-                    Button(on >= want ? "Send again" : "Send") { Task { await coach.sendWeek() } }.font(.subheadline.weight(.semibold))
+                    Button(o.button) { act(o.op) }.font(.subheadline.weight(.semibold))
                 }
             }
             .padding(.horizontal, 4)
         }
     }
+
+    private var out: Out? {
+        switch dest {
+        case "intervals": return intervals
+        case "files": return (coach.out?["wanted"].int ?? 0) > 0 ? Out(line: "The week as .fit files", done: false, button: "Save", op: "files") : nil
+        default: return suunto
+        }
+    }
+
+    /** With a watch in use only (src/in-use.ts): the default choice isn't a watch you have. */
+    private var suunto: Out? {
+        guard shell.inUse.watch, let s = coach.watch, s["canBluetooth"].bool, let want = s["wanted"].int, want > 0 else { return nil }
+        let on = s["onWatch"].int ?? 0
+        return Out(line: "On your watch: \(on) of \(want)", done: on >= want, button: on >= want ? "Send again" : "Send", op: "send")
+    }
+
+    private var intervals: Out? {
+        guard let s = coach.out, (s["wanted"].int ?? 0) > 0 else { return nil }
+        let i = s["intervals"]
+        if !i["connected"].bool { return Out(line: "intervals.icu isn't connected", done: false, button: "Set up", op: "setup") }
+        if i["on"].bool { return Out(line: "On intervals.icu, kept up to date", done: true, button: "Send again", op: "intervals") }
+        return Out(line: "Not on intervals.icu yet", done: false, button: "Send", op: "intervals")
+    }
+
+    private func act(_ op: String) {
+        switch op {
+        case "setup": shell.go("settings/sources")
+        case "send": Task { await coach.sendWeek() }
+        default: Task { await coach.sendOut(op) }
+        }
+    }
 }
 
-/// The coach's words, simply: paragraphs, "- " points and **bold**.
+/// The coach's words, simply, as the web reads them (web/lib/md.ts): a line at a time, into
+/// paragraphs, headings, "- " and "1." points and **bold**.
 struct Markdown: View {
     let text: String
+
+    /** A paragraph (no mark), a heading ("#") or a point (its bullet or number). */
+    private struct Block { let mark: String; let text: String }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(paragraphs.enumerated()), id: \.offset) { _, para in
-                let lines = para.components(separatedBy: "\n")
-                if lines.allSatisfy({ $0.trimmingCharacters(in: .whitespaces).hasPrefix("- ") || $0.trimmingCharacters(in: .whitespaces).hasPrefix("* ") }) {
-                    ForEach(Array(lines.enumerated()), id: \.offset) { _, l in
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text("•")
-                            Text(inline(String(l.trimmingCharacters(in: .whitespaces).dropFirst(2))))
-                        }
-                    }
-                } else if para.trimmingCharacters(in: .whitespaces).hasPrefix("#") {
-                    Text(inline(para.trimmingCharacters(in: CharacterSet(charactersIn: "# ")).replacingOccurrences(of: "\n", with: " "))).font(.headline)
-                } else {
-                    Text(inline(para.replacingOccurrences(of: "\n", with: " ")))
-                }
+            ForEach(Array(blocks.enumerated()), id: \.offset) { _, b in row(b) }
+        }
+    }
+
+    @ViewBuilder private func row(_ b: Block) -> some View {
+        if b.mark.isEmpty {
+            Text(inline(b.text))
+        } else if b.mark == "#" {
+            Text(inline(b.text)).font(.headline)
+        } else {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(b.mark)
+                Text(inline(b.text))
             }
         }
     }
 
-    private var paragraphs: [String] {
-        text.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: "\n\n").map { $0.trimmingCharacters(in: .newlines) }.filter { !$0.isEmpty }
+    private var blocks: [Block] {
+        var out: [Block] = []
+        var para: [String] = []
+        func flush() {
+            if !para.isEmpty { out.append(Block(mark: "", text: para.joined(separator: " "))) }
+            para = []
+        }
+        for raw in text.replacingOccurrences(of: "\r", with: "").components(separatedBy: "\n") {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.isEmpty {
+                flush()
+            } else if let r = line.range(of: "^[-*•]\\s+", options: .regularExpression) {
+                flush()
+                out.append(Block(mark: "•", text: String(line[r.upperBound...])))
+            } else if let r = line.range(of: "^[0-9]+[.)]\\s+", options: .regularExpression) {
+                flush()
+                out.append(Block(mark: String(line[..<r.upperBound]).trimmingCharacters(in: .whitespaces), text: String(line[r.upperBound...])))
+            } else if let r = line.range(of: "^#{1,4}\\s+", options: .regularExpression) {
+                flush()
+                out.append(Block(mark: "#", text: String(line[r.upperBound...])))
+            } else {
+                para.append(line)
+            }
+        }
+        flush()
+        return out
     }
 
     private func inline(_ s: String) -> AttributedString {
@@ -397,7 +469,7 @@ private struct Days: View {
                         if d.sessions.isEmpty && d.extras.isEmpty {
                             Text("Rest").font(.subheadline).foregroundStyle(.secondary).padding(.leading, 12).padding(.top, 14)
                         }
-                        ForEach(d.sessions) { s in SessionRow(s: s) { shell.openSession(date: s.date, kind: s.kind) } }
+                        ForEach(d.sessions) { s in SessionRow(s: s, onWatch: shell.coach.onWatch(s.id)) { shell.openSession(date: s.date, kind: s.kind) } }
                         ForEach(d.extras) { x in
                             Button { shell.openActivity(x.id) } label: {
                                 Label(x.label, systemImage: "checkmark").font(.caption.weight(.semibold))
@@ -418,6 +490,7 @@ private struct Days: View {
 
 private struct SessionRow: View {
     let s: PSession
+    let onWatch: Bool
     let open: () -> Void
 
     var body: some View {
@@ -428,6 +501,7 @@ private struct SessionRow: View {
                     Text(s.title).font(.subheadline.weight(.semibold)).lineLimit(1)
                     // What it is, and the weather expected then while it's in the forecast (as a workout's row shows its own).
                     HStack(spacing: 6) {
+                        if onWatch { Image(systemName: "watch.analog").font(.caption).foregroundStyle(.secondary).accessibilityLabel("On your watch") }
                         Text(s.line).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                         if let wx = s.weather { WxInline(w: wx, font: .subheadline) }
                     }

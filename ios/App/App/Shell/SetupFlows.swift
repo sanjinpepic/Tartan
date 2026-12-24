@@ -554,7 +554,7 @@ struct GarminStatus: View {
             if g == nil || s.busy == "garmin" { return "Sending…" }
             if g?.gcm == "missing" { return "Garmin Connect isn't on this iPhone" }
             if g?.app == false { return "Waiting for Tartan's watch app" }
-            if let t = g?.sentTitle { return "Sent: \(t), \(g?.sentDate ?? "")" }
+            if let t = g?.sentTitle { return "Sent: \(t), \(g?.sentDate.map(dateShort) ?? "")" }
             if g?.error != nil { return "Not sent yet: the watch wasn't in reach. It goes next time." }
             return "Nothing planned to send yet"
         }()

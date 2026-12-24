@@ -589,6 +589,7 @@ private struct ActionsCard: View {
                 Button { m.pack() } label: { Label(".zip", systemImage: "arrow.down").frame(minHeight: 32) }
                     .buttonStyle(.glass)
                     .disabled(m.busy != nil)
+                    .accessibilityLabel("Package (.zip)")
             }
             if !m.canBluetooth {
                 Text("Installing needs Bluetooth: connect the watch under Sources.").font(.footnote).foregroundStyle(.secondary)

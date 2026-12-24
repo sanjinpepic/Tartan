@@ -170,11 +170,26 @@ final class LiftModel {
         save()
     }
 
-    func setValue(_ i: Int, _ k: Int, kg: Double? = nil, reps: Int? = nil, seconds: Int? = nil) {
-        if let kg { exercises[i].sets[k].kg = kg }
-        if let reps { exercises[i].sets[k].reps = reps }
-        if let seconds { exercises[i].sets[k].seconds = seconds }
+    /** The weight typed for a set; an emptied field clears it. */
+    func setKg(_ i: Int, _ k: Int, _ typed: String) {
+        let x = Double(typed.replacingOccurrences(of: ",", with: "."))
+        guard x != nil || typed.isEmpty else { return }
+        exercises[i].sets[k].kg = x
         save()
+    }
+
+    /** The reps (or seconds) typed for a set; an emptied field clears them. */
+    func setCount(_ i: Int, _ k: Int, _ typed: String) {
+        let x = Int(typed)
+        guard x != nil || typed.isEmpty else { return }
+        if exercises[i].timed { exercises[i].sets[k].seconds = x } else { exercises[i].sets[k].reps = x }
+        save()
+    }
+
+    /** How to do an exercise, with today's sets and reps. */
+    func howTo(_ e: LiftEx) -> Routine.Exercise? {
+        guard let c = catalog[e.id] else { return nil }
+        return Routine.Exercise(id: c.id, name: c.name, kind: c.kind, equipment: c.equipment, dose: doseOf(e.target), cues: c.cues, why: c.why)
     }
 
     func addSet(_ i: Int) {
@@ -382,13 +397,9 @@ private struct ExerciseCard: View {
                     HStack(spacing: 8) {
                         Text("\(k + 1)").font(.headline).foregroundStyle(.secondary).frame(width: 22)
                         if loaded {
-                            NumField(value: s.kg.map { $0 == $0.rounded() ? "\(Int($0))" : "\($0)" } ?? "", unit: "kg") { v in
-                                if let x = Double(v.replacingOccurrences(of: ",", with: ".")) { m.setValue(i, k, kg: x) }
-                            }
+                            NumField(value: s.kg.map { $0 == $0.rounded() ? "\(Int($0))" : "\($0)" } ?? "", unit: "kg", label: "Set \(k + 1) kg") { m.setKg(i, k, $0) }
                         }
-                        NumField(value: (e.timed ? s.seconds : s.reps).map { "\($0)" } ?? "", unit: e.timed ? "s" : "reps", decimal: false) { v in
-                            if let x = Int(v) { if e.timed { m.setValue(i, k, seconds: x) } else { m.setValue(i, k, reps: x) } }
-                        }
+                        NumField(value: (e.timed ? s.seconds : s.reps).map { "\($0)" } ?? "", unit: e.timed ? "s" : "reps", label: "Set \(k + 1) \(e.timed ? "seconds" : "reps")", decimal: false) { m.setCount(i, k, $0) }
                         Spacer(minLength: 0)
                         Button { m.tick(i, k) } label: {
                             Image(systemName: "checkmark").font(.title3.weight(.bold))
@@ -407,7 +418,7 @@ private struct ExerciseCard: View {
                 HStack {
                     Button { m.addSet(i) } label: { Label("Add a set", systemImage: "plus") }.font(.subheadline.weight(.semibold))
                     Spacer()
-                    if let c = m.catalog[e.id] { Button("How to do it") { how(c) }.font(.subheadline.weight(.semibold)) }
+                    if let c = m.howTo(e) { Button("How to do it") { how(c) }.font(.subheadline.weight(.semibold)) }
                 }
                 if e.allDone {
                     Text(e.timed ? "How much longer could you have held it?" : "How many more reps could you have done?").font(.subheadline)
@@ -427,6 +438,7 @@ private struct ExerciseCard: View {
 private struct NumField: View {
     let value: String
     let unit: String
+    let label: String
     var decimal = true
     let put: (String) -> Void
     @State private var text = ""
@@ -441,6 +453,7 @@ private struct NumField: View {
                 .padding(.horizontal, 6)
                 .background(Brand.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .onChange(of: text) { put(text) }
+                .accessibilityLabel(label)
             Text(unit).font(.caption).foregroundStyle(.secondary)
         }
         .onAppear { text = value }
@@ -465,8 +478,8 @@ private struct RestBar: View {
                     }
                     Spacer(minLength: 4)
                     if !go {
-                        Button("−15") { m.shiftRest(-15) }.font(.subheadline.weight(.semibold))
-                        Button("+15") { m.shiftRest(15) }.font(.subheadline.weight(.semibold))
+                        Button("−15") { m.shiftRest(-15) }.font(.subheadline.weight(.semibold)).accessibilityLabel("15 seconds less")
+                        Button("+15") { m.shiftRest(15) }.font(.subheadline.weight(.semibold)).accessibilityLabel("15 seconds more")
                         Button("Skip") { m.stopRest() }.font(.subheadline.weight(.semibold))
                     }
                 }
@@ -498,7 +511,7 @@ private struct LiftDone: View {
                     HStack {
                         Tile(label: "Time", value: "\(s.minutes) min")
                         Tile(label: "Sets", value: "\(s.sets)")
-                        if s.volume > 0 { Tile(label: "Lifted", value: "\(s.volume) kg") }
+                        if s.volume > 0 { Tile(label: "Lifted", value: "\(s.volume.formatted()) kg") }
                     }
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets())

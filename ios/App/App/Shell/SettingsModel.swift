@@ -10,8 +10,8 @@ final class SettingsModel {
     @ObservationIgnored weak var shell: ShellModel?
     private let engine: EngineBridge
 
-    struct Goals { var weeklyKm: Double?; var weeklyWorkouts: Int?; var longRunKm: Double?; var raceKm: Double?; var raceName: String?; var raceDate: String?; var raceTarget: Int? }
-    struct Profile { let maxHr: Int; let restHr: Int; let maxSource: String; let sex: String?; let fromWatch: Bool; let canUseWatch: Bool }
+    struct Goals: Equatable { var weeklyKm: Double?; var weeklyWorkouts: Int?; var longRunKm: Double?; var raceKm: Double?; var raceName: String?; var raceDate: String?; var raceTarget: Int? }
+    struct Profile: Equatable { let maxHr: Int; let restHr: Int; let maxSource: String; let sex: String?; let fromWatch: Bool; let limits: [Int]; let canUseWatch: Bool }
     struct Times { let weekday: String; let weekend: String; let days: [String: String]; let remind: Bool; let before: Int; let after: Bool; let morning: Bool; let morningAt: String; let review: Bool; let runNote: Bool; let calendar: Bool; let calendarId: String?; let calendarName: String?; let next: String?; let anySlots: Bool; var badWeather = "run"; var avoid: [String] = []; var coldBelow = 0; var anxiety = false }
     struct Note: Identifiable { let id: String; let text: String; let kind: String }
     struct CoachInfo { let provider: String; let model: String; let ready: Bool }
@@ -103,7 +103,7 @@ final class SettingsModel {
     private func parseProfile(_ p: J) -> Profile {
         let fromWatch = p["zones_source"].text == "your watch"
         return Profile(maxHr: p["max_hr"].int ?? 0, restHr: p["rest_hr"].int ?? 0, maxSource: p["max_hr_source"].text, sex: p["sex"].str,
-                       fromWatch: fromWatch, canUseWatch: !p["watch_zones"].isNull && !fromWatch)
+                       fromWatch: fromWatch, limits: p["zone_limits"].array.compactMap(\.int), canUseWatch: !p["watch_zones"].isNull && !fromWatch)
     }
 
     private func parseTimes(_ v: J) -> Times {
@@ -151,7 +151,7 @@ final class SettingsModel {
     }
 
     func saveProfile(max: Int?, rest: Int, sex: String?) async {
-        await write("/api/profile", "PUT", ["max_hr": max.map { $0 as Any } ?? NSNull(), "rest_hr": rest, "sex": sex.map { $0 as Any } ?? NSNull()], ok: "Heart rate settings saved.")
+        await write("/api/profile", "PUT", ["max_hr": max.map { $0 as Any } ?? NSNull(), "rest_hr": rest, "sex": sex.map { $0 as Any } ?? NSNull()], ok: "Heart-rate settings saved.")
     }
 
     func useWatchZones(rest: Int, sex: String?) async {
