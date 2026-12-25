@@ -1,0 +1,6 @@
+- Tartan now works the same on Android, iPhone and the web
+- "New route" and "Design a face" always start fresh: saving no longer replaces your last one
+- Workouts show your own local start time
+- Importing a route says how it went, and restoring a backup in the intro asks only for the file and its passphrase
+- If a screen can't be read it says so, with Try again
+- Lists in the coach's answers are drawn as lists

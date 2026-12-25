@@ -71,7 +71,7 @@ and says where to allow it (the Health app: Sharing, Apps, Tartan).
 
 ## Native iPhone screens
 
-Since Nov 2026 the tab bar, Today, Coach (with a plan), Activities, Progress and the session and
+Since Nov 2026 the tab bar, Today, Coach, Activities, Progress and the session and
 workout sheets, the chat, Settings (every group), Body, Record and Lift, Routes and the intro are native
 SwiftUI with Liquid Glass, and so are making the first plan and the face builder: no screen is the
 web app's any more. The Swift is in `ios/App/App/Shell/`; the page's side is `web/lib/shell.ts`, the
@@ -106,9 +106,8 @@ same as Android's.
   against the plan with next time's change, your notes, Swift Charts along the way, zones, shoes,
   splits, sources). `ShellModel.sheet` presents them over everything; the page's own workout
   links come here too (`workout` says native while that part is on).
-- **Coach** (`CoachScreen.swift`, `CoachData.swift`): native only while there's a plan
-  (`CoachModel.hasPlan`, kept so `parts` can answer); without one the page makes the first plan,
-  and when one appears the shell sends `parts` so the page steps aside. This week or the whole
+- **Coach** (`CoachScreen.swift`, `CoachData.swift`): with no plan, or one that has ended,
+  it asks its questions and makes one; with a plan, this week or the whole
   plan, Change plan (ill, better, away, busy: `POST /api/plan/life`), the watch line
   (`rpc:watchWeek`), the suggestion, undo and the week's review; the ask bar opens the chat.
 - **The chat** (`ChatScreen.swift`, `ChatModel.swift`): `POST /api/coach/chat` streamed through

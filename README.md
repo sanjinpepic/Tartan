@@ -367,7 +367,7 @@ the Suunto app are never touched. On the watch they're named for the day and the
 "Wed 6 x 800 m".
 
 
-After a session, **How it went** on the Coach tab lays the plan over what you recorded: each
+After a session, **Against the plan** on the Coach tab lays the plan over what you recorded: each
 step with its target, what you did and whether it was on target, too fast or too slow ("5 of 6
 reps on target; rep 6 8 s/km slow"). The coach reads the same before it changes your plan.
 
@@ -507,7 +507,7 @@ in-process (`web/local-api.ts`). It needs no PC.
   opens Strava's sign-in in a browser tab over the app: it shows the address, has a close
   button, and its menu can open it in Chrome. Settings also shows the link with a Copy
   button for any browser on the phone. Strava then returns to the app through a
-  `freesuunto://localhost` link. (Not the Strava app: it opens its home screen, not the consent.)
+  `tartan://localhost` link. (Not the Strava app: it opens its home screen, not the consent.)
   Strava calls go through Android's HTTP stack, since Strava's API doesn't allow browser calls.
 - **Coach:** your key, stored in the app, sent only to Anthropic.
 - **Recording:** Today → **Record**. Location runs through a foreground service, so recording continues with the screen off, and Android shows a notification while it does. **Connect heart rate** pairs any Bluetooth heart-rate sensor, like a chest strap or a watch that shares its heart rate. Runs are saved every 10 seconds; one left unfinished (the app closed or crashed) comes back paused on the next start.

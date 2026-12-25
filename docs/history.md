@@ -1319,3 +1319,30 @@ The owner's go-ahead on three points from the 2.65 review:
 - **Also:** the coach's instructions told it to use `check_in`, `note_run` and `note_body_signals`, but the
   list in `src/coach.ts` left them out, so in the app it couldn't keep what you told it (MCP agents could).
   It has them now, and a test holds the instructions and the list together.
+
+## One Tartan on Android, iPhone and the web (25 Dec 2026, 0.4.92)
+
+The three were read side by side, screen by screen, and what had drifted was put right. What is shared
+and what differs on purpose is in `DESIGN.md` ("One Tartan on Android, iPhone and the web"); this is what
+changed.
+
+- **Shared by all three:** the sync board's rows (`web/lib/board.ts`), a run note's tap
+  (`web/lib/taps.ts`), watch errors in plain words (`web/lib/lanes.ts`), a heads-up before good news in the
+  takeaways (`src/analytics.ts`). `watchWeek` says which sessions are on the watch (`on`).
+- **iPhone:** the note after a run and its tap work (they only ran on Android); `tartan://` opens the app;
+  a race of any distance; a note keeps itself; the plan can go to intervals.icu or .fit files from Coach;
+  the day grid and the drift chart on Progress; the run being recorded shows on every tab.
+- **Android:** "New route" and "Design a face" start fresh (a second one saved over the first); a page that
+  can't be read says so with Try again; a GPX import says how it went; the intro's restore asks only for the
+  file and its passphrase; sample data in Settings.
+- **Web:** changing today's session with its Undo, no plan or an ended one on Today, milestones, the morning
+  check as on the phones, the forecast on plan rows, a failed chat answer that stays with Ask again, report a
+  reply, who writes the plan, bad-weather days in Settings, moments and milestones on a workout, your season,
+  Undo for a removed note.
+- **All:** a start time without the runner's own clock is shown in the device's zone; a week under way is never
+  set against a whole one; a few seconds in a zone read "<1 min"; easy is "up to" its ceiling, not "below" it.
+- **Left as it is:** the week's share picture is Android's only; sample data isn't offered on the PC; `/api/week`
+  groups days in UTC, so the web's "today" in the Week does too.
+- **Checks:** engine, web and Android tested, the web clicked through in a browser (`scripts/phone-e2e.ts`), the
+  iPhone app built by GitHub. Not tried on a real iPhone or watch: Strava's sign-in and its way back, a run
+  note's tap, sending the week to intervals.icu from Coach.

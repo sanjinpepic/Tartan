@@ -716,6 +716,9 @@ The three say the same things. The engine works out every number, state and coac
 - **A failed read** says so ("Today couldn't be read") with Try again. It never spins for ever. **An action that can't be undone** asks for a second tap within a few seconds; what can be undone offers Undo. **Something put on the watch that fails** says it in plain words, and what the watch answered goes in the log.
 - **Words that name the device** follow it: "Android's settings", "the iPhone's Settings", "this page in the browser". Garmin words are never shown with a Suunto, nor the other way round.
 - **Different on purpose:** the bars' material and each platform's own controls and motion. Android takes the wallpaper's colours. The iPhone's tint in the dark is a lighter track red (`#e25a43`, white on it at large or heavy sizes) where Android and the web take `#ffb4a5`, because it sits on black. Android saves targets as you type, the iPhone and the web have a Save button. Phones fold the end of Today under "More today"; a big screen shows it all.
+- **What a card means** sits behind an ⓘ at the end of its heading, on every one of them, never as a paragraph under the chart.
+- **Your season** closes Progress (a card on the web, a row that opens its sheet on the phones): the year's totals, then its bests as rows that open the workout.
+- **A run's moments** are numbers: a pin on the route and the same number beside its line under the map. The primary red for a moment to look at, Good for one done well.
 - **Phones only:** share pictures, reminders and the note after a run, the lock screen, Find my watch, sample data. **Android only:** the wallpaper, Model Hub, Health Connect, home-screen widgets. **iPhone only:** Apple Health.
 
 ## Do's and Don'ts
