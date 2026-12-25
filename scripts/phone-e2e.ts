@@ -112,8 +112,22 @@ const overflow = () =>
     }
     return [...new Set(out)].slice(0, 6);
   });
+// E2E_KEEP=1 carries on past a step that fails and lists them all at the end (steps after it may
+// fail because of it): one run to see everything a change touched.
+const KEEP = !!process.env.E2E_KEEP;
+if (KEEP) page.setDefaultTimeout(8_000);
+const failed: string[] = [];
 const step = async (name: string, fn: () => Promise<void>) => {
-  await fn();
+  try {
+    await fn();
+  } catch (e) {
+    if (!KEEP) throw e;
+    failed.push(name);
+    console.log(`FAIL ${name}: ${(e as Error).message.split("\n").slice(0, 4).join(" | ")}\n     at ${/phone-e2e\.ts:\d+/.exec((e as Error).stack ?? "")?.[0] ?? "?"}`);
+    if (out) await page.screenshot({ path: `${out}/FAIL-${name}.png` }).catch(() => {});
+    await page.setViewportSize({ width: Number(process.env.E2E_WIDTH ?? 390), height: 844 });
+    return;
+  }
   // The sync chip never sits over the title in the top bar.
   const clash = await page
     .evaluate(() => {
@@ -343,7 +357,9 @@ try {
     }
     const dist = Number((await page.locator(".rstat.big").nth(1).locator("dd").textContent())?.replace(/[^\d.,]/g, "").replace(",", "."));
     if (!(dist > 0.04)) throw new Error(`distance ${dist} km after 24 fixes`);
+    // Finish asks for a second tap.
     await page.click('button:has-text("Finish")');
+    await page.click('button:has-text("Tap to finish")');
     await page.waitForSelector('button:has-text("Save")');
     await page.click('button:has-text("Save")');
     await page.waitForFunction(() => /On Strava now|upload failed/i.test(document.querySelector("#snack p")?.textContent ?? ""), null, { timeout: 30_000 });
@@ -368,7 +384,7 @@ try {
     // No AI key: the Coach tab still makes a plan, by Tartan's own rules (src/basic-plan.ts).
     await page.goto(base + "#coach");
     const form = page.locator("form.intake");
-    await form.locator("h2", { hasText: "no AI needed" }).waitFor({ timeout: 10_000 });
+    await form.locator("h2", { hasText: "Let's make your plan" }).waitFor({ timeout: 10_000 });
     await form.getByRole("radiogroup", { name: "Days a week" }).getByRole("radio", { name: "4" }).click();
     await form.getByRole("radiogroup", { name: "Long run day" }).getByRole("radio", { name: "Sun" }).click();
     await form.locator('input[aria-label="Target date"]').fill("end of February");
@@ -401,6 +417,7 @@ try {
     page.once("dialog", (d) => void d.accept());
     await page.click('button:has-text("Pause")');
     await page.click('button:has-text("Finish")');
+    await page.click('button:has-text("Tap to finish")');
     await page.click('button:has-text("Discard")');
     await page.waitForSelector('button:has-text("Start run")', { timeout: 10_000 });
     // Cleared again, so the coach makes the next one (step plan).
@@ -412,6 +429,8 @@ try {
   });
   await step("coach-answers", async () => {
     await page.goto(base + "#coach");
+    // Without a key, the way to one is folded under the plan's questions.
+    await page.locator("details.coach-offer > summary").click();
     // Provider first, then that provider's models, both in the app's own dropdowns.
     await page.getByRole("button", { name: "Provider", exact: true }).click();
     await page.getByRole("option", { name: /Google/ }).click();
@@ -713,6 +732,7 @@ try {
     page.once("dialog", (d) => void d.accept());
     await page.click('button:has-text("Pause")');
     await page.click('button:has-text("Finish")');
+    await page.click('button:has-text("Tap to finish")');
     await page.click('button:has-text("Discard")');
     await page.waitForSelector('button:has-text("Start run")', { timeout: 10_000 });
   });
@@ -746,12 +766,14 @@ try {
     await page.goto(base + "#today");
     await page.waitForSelector(".morning .morning-row", { timeout: 10_000 });
     await page.getByRole("radiogroup", { name: "Sleep" }).getByRole("radio", { name: "Badly" }).click();
-    await page.waitForSelector(".morning-verdict");
+    // Answered: folded to what you said, and the verdict is the card's headline.
     await page.getByRole("radiogroup", { name: "Legs" }).getByRole("radio", { name: "Heavy" }).click();
-    await page.waitForFunction(() => /slept badly, heavy legs/i.test(document.querySelector(".morning-verdict")?.textContent ?? ""));
-    const verdict = await page.locator(".morning-verdict").innerText();
+    await page.waitForFunction(() => /slept badly, heavy legs/i.test(document.querySelector(".morning-said")?.textContent ?? ""));
+    const verdict = `${await page.locator(".readiness-title").innerText()}: ${await page.locator(".readiness-advice").innerText()}`;
+    if (!/^(Go easy today|Rest or go very easy): .*slept badly/i.test(verdict)) throw new Error(`the readiness card says: ${verdict}`);
     console.log(`    ${verdict}`);
     // Something hurts: where, then how much; then nothing again.
+    await page.locator(".morning .morning-change").click();
     await page.locator(".morning .pain-link").click();
     await page.getByRole("radiogroup", { name: "Where it hurts" }).getByRole("radio", { name: "Calf" }).click();
     if (out) await page.locator(".card.readiness .pain").screenshot({ path: `${out}/morning-pain-open.png` });
@@ -760,7 +782,7 @@ try {
     if (out) await page.locator(".card.readiness").screenshot({ path: `${out}/morning-pain.png` });
     await page.locator(".morning .pain-link").click();
     await page.getByRole("button", { name: "Nothing hurts" }).click();
-    await page.waitForFunction(() => !/niggle/.test(document.querySelector(".morning-verdict")?.textContent ?? ""));
+    await page.waitForFunction(() => /./.test(document.querySelector(".morning-verdict")?.textContent ?? "") && !/niggle/.test(document.querySelector(".morning-verdict")?.textContent ?? ""));
     if (out) await page.locator(".card.readiness").screenshot({ path: `${out}/morning-check.png` });
     // A hard session today would be offered as an easy run instead.
     const swap = page.getByRole("button", { name: /^Swap .* for an easy run$/ });
@@ -1110,6 +1132,7 @@ try {
   });
   await step("watch-recorder", async () => {
     await page.click('button:has-text("Disconnect")');
+    await page.click('button:has-text("Tap again to disconnect")');
     await page.goto(base + "#settings/more");
     await page.click("summary:has-text('Watch recorder')");
     await page.waitForSelector("text=Last recording: Demo Suunto Run 2", { timeout: 10_000 });
@@ -1421,6 +1444,7 @@ try {
   claude.stop();
 }
 if (pcCalls.length) errors.push(`the page called the PC API: ${pcCalls.slice(0, 3).join(", ")}`);
+if (failed.length) errors.push(`steps that failed: ${failed.join(", ")}`);
 if (errors.length) {
   console.error(`problems:\n  ${errors.join("\n  ")}`);
   process.exit(1);

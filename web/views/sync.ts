@@ -1,5 +1,5 @@
 /** Connections, shown in Settings: Strava, the watch and the PC link. */
-import { ago, el, fmtBytes, hhmm, icon } from "../lib/dom.ts";
+import { ago, el, fmtBytes, hhmm, icon, twoTaps } from "../lib/dom.ts";
 import { act, app, deviceMode, isNative, local, notify } from "../state.ts";
 import { autoSync, openStravaConsent, stravaStatus, stravaSync } from "../sync.ts";
 import * as watch from "../watch.ts";
@@ -15,10 +15,10 @@ export async function dataSources(o: { sendToStrava?: boolean } = {}): Promise<H
 
 // ------------------------------------------------------------------ workout files from other apps
 
-/** FIT files from any watch or app (src/import.ts): they merge with Strava's copies like the watch's own. */
+/** FIT, GPX and TCX files from any watch or app (src/import.ts): they merge with Strava's copies like the watch's own. */
 function importSection(): HTMLElement {
-  const input = el("input", { type: "file", accept: ".fit,application/vnd.ant.fit,application/octet-stream", multiple: true, class: "sr" });
-  const pick = el("button", { type: "button", class: "btn tonal" }, icon("plus", "ic sm"), "Import .fit files");
+  const input = el("input", { type: "file", accept: ".fit,.gpx,.tcx,application/vnd.ant.fit,application/gpx+xml,application/octet-stream", multiple: true, class: "sr" });
+  const pick = el("button", { type: "button", class: "btn tonal" }, icon("plus", "ic sm"), "Import workout files");
   const result = el("p", { class: "footnote", hidden: true });
   pick.onclick = () => input.click();
   input.onchange = () =>
@@ -46,7 +46,7 @@ function importSection(): HTMLElement {
     "section",
     { class: "card import-card" },
     el("h2", {}, icon("file", "ic"), "Workout files"),
-    el("p", { class: "sub" }, "From another watch or app: export a workout as a .fit file (Garmin Connect: ⋯ → Export Original; Coros, Polar, Wahoo and Zwift have their own export) and import it here. A workout Strava also has appears once."),
+    el("p", { class: "sub" }, "From another watch or app: export a workout as a .fit, .gpx or .tcx file (Garmin Connect: ⋯ → Export Original; Coros, Polar, Wahoo and Zwift have their own export) and import it here. A workout Strava also has appears once."),
     el("div", { class: "row" }, pick),
     input,
     result,
@@ -146,7 +146,7 @@ export function watchSection(): HTMLElement {
       const all = el("button", { type: "button", class: "btn filled" }, icon("sync"), "Back up now");
       all.onclick = () => act(all, "Backup", async () => void (await watch.backup("/", force.checked)));
       const dis = el("button", { type: "button", class: "btn text" }, "Disconnect");
-      dis.onclick = () => void watch.disconnect();
+      twoTaps(dis, "Tap again to disconnect", () => watch.disconnect());
       actions.append(all, dis);
     }
     const force = el("input", { type: "checkbox" });
@@ -161,7 +161,7 @@ export function watchSection(): HTMLElement {
         ),
       );
     }
-    if (!watch.canBluetooth()) parts.push(el("p", { class: "callout" }, icon("info", "ic sm"), "This browser has no Web Bluetooth. Use Chrome or Edge on a computer, the Tartan Android app, or ", el("code", {}, "bun src/cli.ts backup"), " on Linux. The demo watch works anywhere."));
+    if (!watch.canBluetooth()) parts.push(el("p", { class: "callout" }, icon("info", "ic sm"), "This browser has no Web Bluetooth. Use Chrome or Edge on a computer, the Tartan app on your phone, or ", el("code", {}, "bun src/cli.ts backup"), " on Linux. The demo watch works anywhere."));
     if (s.job) {
       const bar = el("progress", {});
       if (s.job.value !== undefined) {
@@ -291,7 +291,7 @@ async function stravaSection(): Promise<HTMLElement> {
         });
       });
     sync.onclick = () => run(sync, false);
-    full.onclick = () => run(full, true);
+    twoTaps(full, "Tap again: it takes a few hours", () => run(full, true));
     const detailed = st.activities - (st.pendingDetails ?? 0);
     const bar = el("progress", { max: Math.max(1, st.activities), value: detailed });
     // Connected before uploads existed: one more consent adds upload permission.

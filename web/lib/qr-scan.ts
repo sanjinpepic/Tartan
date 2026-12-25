@@ -40,7 +40,7 @@ export async function scanQr(hint = "Point at the QR code"): Promise<string | nu
       try {
         stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 } }, audio: false });
       } catch (e) {
-        status.textContent = /denied|NotAllowed/i.test(String((e as Error).name ?? e)) ? "Tartan can't use the camera: allow it in Android's settings for the app, or type the code instead." : "No camera here: type the address and code instead.";
+        status.textContent = /denied|NotAllowed/i.test(String((e as Error).name ?? e)) ? "Tartan can't use the camera: allow it in the phone's settings for Tartan, or type the code instead." : "No camera here: type the address and code instead.";
         return;
       }
       if (done) return stream.getTracks().forEach((t) => t.stop());

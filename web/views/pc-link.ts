@@ -7,7 +7,7 @@
 import qrcode from "qrcode-generator";
 import { findPc, isHomeAddress, pairWith, type Link } from "../../src/link.ts";
 import { normUrl, openPairLink, pairPhone, parsePairQr, phoneName, reopen, setWebPairSheet, summary, syncBoth as syncBothLib, type Synced } from "../lib/pairing.ts";
-import { el, fmtBytes, icon } from "../lib/dom.ts";
+import { el, icon, twoTaps } from "../lib/dom.ts";
 import { success } from "../lib/haptics.ts";
 import { act, app, hooks, notify, readNdjson } from "../state.ts";
 import { syncMemory } from "../sync.ts";
@@ -178,11 +178,11 @@ export function phoneLinkCard(): HTMLElement {
         const r = await syncBoth(progress);
         if (r.pulled || r.changed) hooks.refresh();
       });
-    unpair.onclick = () => {
+    twoTaps(unpair, "Tap again: plans and lifts stop syncing", () => {
       app.setLink(null);
       notify("Unpaired. Your data stays on this phone; the PC can forget this phone in its Settings.");
       draw();
-    };
+    });
     sec.replaceChildren(head, el("p", { class: "sub" }, `Both stay at the latest: the plan, lifts and morning checks on every sync, everything else (workouts, routes, backups, settings) every few hours and when you tap Sync now. Address ${link.url}.`), el("div", { class: "row" }, sync, unpair), progress);
   };
   draw();
@@ -196,7 +196,7 @@ export function phoneLinkCard(): HTMLElement {
  */
 export function pcPairCard(auto = false): HTMLElement {
   const sec = el("section", { class: "group-card pc-link" });
-  const head = el("div", { class: "card-head" }, el("div", {}, el("h2", {}, icon("phone", "ic"), "Phone app"), el("p", { class: "sub" }, "Pair the Android app with this PC: they copy each other's data and keep in step, end to end encrypted.")));
+  const head = el("div", { class: "card-head" }, el("div", {}, el("h2", {}, icon("phone", "ic"), "Phone app"), el("p", { class: "sub" }, "Pair your phone with this PC: they copy each other's data and keep in step, end to end encrypted.")));
   const pairBtn = el("button", { type: "button", class: "btn filled" }, icon("phone", "ic sm"), "Pair a phone");
   const shown = el("div", { class: "pair-show", hidden: true });
   const list = el("ul", { class: "rows paired" });
@@ -213,14 +213,17 @@ export function pcPairCard(auto = false): HTMLElement {
           if (timer) clearInterval(timer);
         }
         known = ds.length;
+        // Asked every few seconds while the code shows: a Forget waiting for its second tap stays put.
+        if (list.querySelector(".armed")) return;
         list.replaceChildren(
           ...ds.map((d) => {
             const forget = el("button", { type: "button", class: "btn text small danger" }, "Forget");
-            forget.onclick = () =>
-              void act(forget, "Forgetting", async () => {
+            twoTaps(forget, "Tap again to forget it", () =>
+              act(forget, "Forgetting", async () => {
                 await app.api.request(`/api/link/devices?id=${encodeURIComponent(d.id)}`, { method: "DELETE" });
                 listDevices();
-              });
+              }),
+            );
             return el("li", { class: "row spread" }, el("span", {}, el("b", {}, d.name), el("span", { class: "sub" }, ` · paired ${new Date(d.at).toLocaleDateString()}`)), forget);
           }),
         );
@@ -239,7 +242,7 @@ export function pcPairCard(auto = false): HTMLElement {
         el(
           "div",
           { class: "pair-text" },
-          el("p", { class: "sub" }, "In Tartan on the phone: Scan the code on your PC (on the Hello page, or Settings → More → Your PC). Or type these:"),
+          el("p", { class: "sub" }, "In Tartan on the phone: Scan the code on your PC (Settings → More → Your PC). Or type these:"),
           el("dl", { class: "facts" }, el("dt", {}, "Address"), el("dd", {}, r.urls.map((u) => u.replace(/^http:\/\//, "")).join("  or  ") || "no network found"), el("dt", {}, "Code"), el("dd", { class: "pair-big" }, r.code)),
           el("p", { class: "footnote" }, "Good for one phone, for ", left, "."),
         ),

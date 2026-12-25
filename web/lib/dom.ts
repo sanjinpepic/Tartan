@@ -20,6 +20,51 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props<K
   return e;
 }
 
+/** A button that acts on the second tap: the first one asks, in its own words, for 4 seconds. */
+export function twoTaps(b: HTMLButtonElement, ask: string, run: () => unknown): HTMLButtonElement {
+  const label = b.textContent;
+  let timer = 0;
+  const rest = () => {
+    clearTimeout(timer);
+    b.classList.remove("armed");
+    b.textContent = label;
+  };
+  b.onclick = () => {
+    if (b.classList.contains("armed")) return rest(), void run();
+    b.classList.add("armed");
+    b.textContent = ask;
+    timer = window.setTimeout(rest, 4000);
+  };
+  return b;
+}
+
+/**
+ * Something taken off a list: gone at once, with Undo in its place for 6 seconds, then for good
+ * (sooner when its sheet or the app closes). `commit` deletes it; when that fails, it's back.
+ */
+export function removeWithUndo(li: HTMLElement, said: string, commit: () => Promise<unknown>, settled: () => void = () => {}): void {
+  const undo = el("button", { type: "button", class: "btn text small" }, "Undo");
+  const gone = el("li", { class: "removed", role: "status" }, el("span", {}, said), undo);
+  const finish = (keep: boolean) => {
+    clearTimeout(timer);
+    document.removeEventListener("close", away, true);
+    document.removeEventListener("visibilitychange", away);
+    settled();
+    if (keep) return gone.replaceWith(li);
+    commit().then(
+      () => gone.remove(),
+      () => gone.replaceWith(li),
+    );
+  };
+  const away = (e: Event) => (e.type === "close" ? (e.target as Node).contains(gone) : document.visibilityState === "hidden") && finish(false);
+  const timer = setTimeout(() => finish(false), 6000);
+  document.addEventListener("close", away, true);
+  document.addEventListener("visibilitychange", away);
+  undo.onclick = () => finish(true);
+  li.replaceWith(gone);
+  undo.focus({ preventScroll: true });
+}
+
 const SVG_NS = "http://www.w3.org/2000/svg";
 export function svg<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number | undefined> = {}, ...kids: Array<Node | null | undefined | false>): SVGElementTagNameMap[K] {
   const e = document.createElementNS(SVG_NS, tag);
@@ -82,6 +127,13 @@ const ICONS: Record<string, string> = {
   // Strava's mark (its two chevrons), filled, as tall as the watch: it labels Strava as a source.
   strava: "M5.22 13.38L10.73 2.5L16.29 13.38L13 13.38L10.73 9.03L8.47 13.38ZM10.62 13.38L13 13.38L14.7 16.67L16.29 13.38L18.78 13.38L14.7 21.5Z",
   camera: "M4 8.5h3.2L9 6h6l1.8 2.5H20V19H4zM12 16.2a3 3 0 1 0 0-6 3 3 0 0 0 0 6",
+  flag: "M5.5 21V4M5.5 4.5h11l-2.5 4 2.5 4h-11",
+  // The sky a workout was done under (weatherIcon below); the same paths as the phones'.
+  cloud: "M7.5 17.5h9.5a3.5 3.5 0 0 0 .4-6.98A5 5 0 0 0 7.8 11 3.25 3.25 0 0 0 7.5 17.5z",
+  rain: "M7.5 14h9.5a3.5 3.5 0 0 0 .4-6.98A5 5 0 0 0 7.8 7.5 3.25 3.25 0 0 0 7.5 14zM9 17l-1 2.5M13 17l-1 2.5M17 17l-1 2.5",
+  snow: "M7.5 14h9.5a3.5 3.5 0 0 0 .4-6.98A5 5 0 0 0 7.8 7.5 3.25 3.25 0 0 0 7.5 14zM8.5 18h.01M12 20h.01M15.5 18h.01M10 21.5h.01M14 17.5h.01",
+  fog: "M7.5 13h9.5a3.5 3.5 0 0 0 .4-6.98A5 5 0 0 0 7.8 6.5 3.25 3.25 0 0 0 7.5 13zM5 16.5h14M7.5 19.5h9",
+  storm: "M7.5 14h9.5a3.5 3.5 0 0 0 .4-6.98A5 5 0 0 0 7.8 7.5 3.25 3.25 0 0 0 7.5 14zM12.5 15.5l-2 3.5h3l-1.5 3",
   mic: "M12 3.5a2.75 2.75 0 0 0-2.75 2.75v5.5a2.75 2.75 0 0 0 5.5 0v-5.5A2.75 2.75 0 0 0 12 3.5zM5.75 11.5a6.25 6.25 0 0 0 12.5 0M12 17.75V20.5",
 };
 /** Marks drawn as shapes, not lines. */
@@ -107,6 +159,31 @@ export function sportIcon(sport: string): string {
   return "other";
 }
 
+/** A sport as a title, for a workout without a name ("cross_country_skiing" → "Cross country skiing"). */
+export const sportTitle = (sport: string) => (sport ? sport[0]!.toUpperCase() + sport.slice(1).replace(/_/g, " ") : "Workout");
+
+/** When a workout started, as the clock said where it was done (start_local), else in this device's zone. */
+export const startOf = (a: { start: string; start_local?: string }) => new Date(a.start_local ? a.start_local.slice(0, 19) : a.start);
+
+// ------------------------------------------------------------------ the weather it was done in (src/workout-weather.ts)
+
+type Weather = { temp_c: number; feels_c?: number; condition: string; sky: string; wind_kmh?: number; day?: boolean };
+
+const weatherIcon = (w: Weather) => (w.condition === "clear" ? (w.day === false ? "moon" : "sun") : ["rain", "snow", "fog", "storm"].includes(w.condition) ? w.condition : "cloud");
+
+/** "Light rain, 4° (feels 0°), wind 18 km/h". */
+export function weatherLine(w: Weather): string {
+  const [t, feels] = [Math.round(w.temp_c), Math.round(w.feels_c ?? w.temp_c)];
+  return `${w.sky}, ${t}°${feels === t ? "" : ` (feels ${feels}°)`}${w.wind_kmh ? `, wind ${w.wind_kmh}\u00a0km/h` : ""}`;
+}
+
+/** On a row: the sky and the temperature, and the wind when it was notable (25 km/h and more). */
+export const weatherInline = (w: Weather) =>
+  el("span", { class: "wx", role: "img", "aria-label": weatherLine(w) }, icon(weatherIcon(w), "ic xs"), `${Math.round(w.temp_c)}°${(w.wind_kmh ?? 0) >= 25 ? ` · ${w.wind_kmh}\u00a0km/h wind` : ""}`);
+
+/** On a workout's sheet: one line in words. */
+export const weatherSentence = (w: Weather) => el("p", { class: "sub wx" }, icon(weatherIcon(w), "ic xs"), weatherLine(w));
+
 // ------------------------------------------------------------------ formatting
 
 export const fmtBytes = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
@@ -122,6 +199,21 @@ export function fmtDuration(min?: number): string {
   return `${Math.floor(total / 60)} h ${String(total % 60).padStart(2, "0")}`;
 }
 
+/** Time in a zone: a few seconds are said as less than a minute, never as none. */
+export const zoneTime = (s: number) => (s > 0 && s < 60 ? "<1 min" : fmtDuration(s / 60) || "0 min");
+
+/**
+ * A week's total against the week before's. A week under way against a whole one says nothing:
+ * then it's the week before, as it stands.
+ */
+export function weekDelta(now: number, before: number, unit: string, digits: number, current: boolean): string {
+  if (!before) return current ? "so far" : "";
+  if (current) return `so far · week before ${num(before, digits)}${unit}`;
+  const d = now - before;
+  if (Math.abs(d) < (digits ? 0.05 : 0.5)) return "same as the week before";
+  return `${d > 0 ? "+" : "−"}${num(Math.abs(d), digits)}${unit} on the week before`;
+}
+
 export function fmtClock(s: number): string {
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
@@ -129,13 +221,14 @@ export function fmtClock(s: number): string {
   return h ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`;
 }
 
+/** How long ago, in the phones' words (CoachData.kt, CoachData.swift): "5 minutes ago", "1 day ago". */
 export function ago(d: Date): string {
-  const s = (Date.now() - d.getTime()) / 1000;
-  if (s < 90) return "just now";
-  if (s < 3600) return `${Math.round(s / 60)} min ago`;
-  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
-  const days = Math.round(s / 86400);
-  return days === 1 ? "yesterday" : `${days} days ago`;
+  const m = Math.floor((Date.now() - d.getTime()) / 60_000);
+  const say = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"} ago`;
+  if (m < 1) return "just now";
+  if (m < 60) return say(m, "minute");
+  if (m < 60 * 24) return say(Math.floor(m / 60), "hour");
+  return say(Math.floor(m / 1440), "day");
 }
 
 export const num = (n: number | undefined, d = 0) => (n === undefined || !Number.isFinite(n) ? "–" : n.toLocaleString([], { maximumFractionDigits: d, minimumFractionDigits: d }));

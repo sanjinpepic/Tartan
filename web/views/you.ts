@@ -5,6 +5,7 @@
  * it) and what trains it. Then sleep and the watch's vitals. Readiness itself lives on Today.
  */
 import type { BodyState, Cause, MuscleState } from "../../src/fatigue.ts";
+import { PAIN_NAME } from "../../src/readiness.ts";
 import { EXERCISES, MUSCLE_NAME, MUSCLES, type Muscle } from "../../src/strength/exercises.ts";
 import { dateShort, el, icon } from "../lib/dom.ts";
 import { yourBody } from "../lib/demo-body.ts";
@@ -218,7 +219,7 @@ function openMuscle(m: Muscle, b: BodyState, closed: () => void): void {
             "p",
             { class: "muscle-sore" },
             icon("warn", "ic sm"),
-            el("span", {}, `You said your ${s.sore.area === "other" ? "body" : s.sore.area} hurt ${PAIN[s.sore.level]} ${on(s.sore.date)}. `, s.sore.level >= 2 ? "Let it settle before loading it hard; tell your coach if it lingers." : "Easy work is fine if it eases as you warm up."),
+            el("span", {}, `You said your ${s.sore.area === "other" ? "body" : PAIN_NAME[s.sore.area]} hurt ${PAIN[s.sore.level]} ${on(s.sore.date)}. `, s.sore.level >= 2 ? "Let it settle before loading it hard; tell your coach if it lingers." : "Easy work is fine if it eases as you warm up."),
           )
         : null,
       why ? el("h3", {}, "Why") : null,

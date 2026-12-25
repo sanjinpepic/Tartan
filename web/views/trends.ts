@@ -1,10 +1,11 @@
 /** Progress: the long view, one range control scoping every card. Nothing here repeats Today. */
 import { columnChart, legend, lineChart, stackBar, tableTwin } from "../lib/charts.ts";
-import { dateShort, dayName, el, fmtClock, fmtDuration, icon, meta, num } from "../lib/dom.ts";
+import { dateShort, dayName, el, fmtClock, fmtDuration, icon, meta, num, page, sportTitle, weekDelta, zoneTime } from "../lib/dom.ts";
 import { countUp, revealOnScroll, swap } from "../lib/motion.ts";
 import { app, hooks, lastThenFresh } from "../state.ts";
 import type { Dashboard, PlanView, WeekView } from "../types.ts";
 import type { Durability } from "../../src/durability.ts";
+import type { Season } from "../../src/season.ts";
 import { activityRow } from "./activities.ts";
 import { anxietyCard, readAnxiety } from "./anxiety.ts";
 import { bodyLink, largeTitle, takeawayRow } from "./today.ts";
@@ -21,20 +22,29 @@ let weekOf: string | undefined;
 const ZONE_COLORS = ["var(--z1)", "var(--z2)", "var(--z3)", "var(--z4)", "var(--z5)"];
 
 export async function renderTrends(root: HTMLElement): Promise<void> {
+  // #trends/week (Today's "This week" card) opens on this week.
+  if (location.hash.split("/")[1] === "week") {
+    range = 7;
+    weekOf = undefined;
+  }
   const seg = el("div", { class: "segmented", role: "radiogroup", "aria-label": "Range" });
   const body = el("div", { class: "trends-body" });
   // What all this training is doing to your muscles: the Body page (no longer a tab).
-  root.replaceChildren(largeTitle("Progress", "How your training is adding up"), el("div", { class: "toolbar" }, seg), body, el("div", { class: "card body-card" }, bodyLink("Which muscles your training loads, and when they're fresh")));
+  root.replaceChildren(largeTitle("Progress", "How your training is adding up"), el("div", { class: "toolbar" }, seg), body, seasonCard((week) => {
+    weekOf = week;
+    pick(7);
+    page().scrollTo({ top: 0, behavior: "instant" });
+  }), el("div", { class: "card body-card" }, bodyLink("Which muscles your training loads, and when they're fresh")));
+  const pick = (days: number) => {
+    // The new range slides in from the side of the option you picked.
+    const dir = RANGES.findIndex((x) => x.days === days) > RANGES.findIndex((x) => x.days === range) ? 1 : -1;
+    range = days;
+    seg.querySelectorAll("button").forEach((x, i) => x.setAttribute("aria-checked", String(RANGES[i]!.days === days)));
+    void draw(dir);
+  };
   for (const r of RANGES) {
     const b = el("button", { type: "button", role: "radio", class: "seg", "aria-checked": String(range === r.days) }, r.label);
-    b.onclick = () => {
-      if (range === r.days) return;
-      // The new range slides in from the side of the option you picked.
-      const dir = RANGES.findIndex((x) => x.days === r.days) > RANGES.findIndex((x) => x.days === range) ? 1 : -1;
-      range = r.days;
-      seg.querySelectorAll("button").forEach((x) => x.setAttribute("aria-checked", String(x === b)));
-      void draw(dir);
-    };
+    b.onclick = () => range !== r.days && pick(r.days);
     seg.append(b);
   }
   // The first paint reveals the cards as they scroll in; after that, data changes under a still frame.
@@ -75,6 +85,57 @@ export async function renderTrends(root: HTMLElement): Promise<void> {
   await draw();
 }
 
+/**
+ * This year or this plan, briefly, to look back on (src/season.ts): the running, the biggest week,
+ * the longest run, races and bests. Arrives on its own; the phones make a picture of it too.
+ */
+function seasonCard(openWeek: (week: string) => void): HTMLElement {
+  const card = el("section", { class: "card list-card season", hidden: true });
+  const day = (d: string) => dateShort(new Date(`${d.slice(0, 10)}T12:00:00`));
+  const row = (glyph: string, title: string, sub: string, value: string, open: (from: HTMLElement) => void) => {
+    const b = el("button", { type: "button", class: "row" }, el("span", { class: "row-ic" }, icon(glyph)), el("span", { class: "row-main" }, el("b", { class: "row-title" }, title), el("span", { class: "row-sub" }, sub)), el("span", { class: "row-stats" }, el("b", {}, value)), icon("chevron", "ic chev"));
+    b.onclick = () => open(b);
+    return el("li", {}, b);
+  };
+  const load = (which: "year" | "plan"): Promise<void> =>
+    app.api
+      .json<Season & { has_plan: boolean }>(`/api/season?range=${which}`)
+      .then((s) => {
+        const seg = el(
+          "div",
+          { class: "segmented", role: "radiogroup", "aria-label": "Your season" },
+          ...(["year", "plan"] as const).map((r) => el("button", { type: "button", role: "radio", class: "seg", "aria-checked": String(s.range === r), onclick: () => s.range !== r && void load(r) }, r === "year" ? "This year" : "This plan")),
+        );
+        const kpi = (label: string, value: string) => el("div", {}, el("dt", {}, label), el("dd", {}, value));
+        const pbs = s.bests.filter((b) => b.pb);
+        const to = (id: string) => (from: HTMLElement) => hooks.openActivity(id, from);
+        card.replaceChildren(
+          el("div", { class: "card-head" }, el("div", {}, el("h2", {}, "Your season"), el("p", { class: "sub" }, s.range === "plan" ? s.label : `Since ${day(s.from)}`))),
+          ...(s.has_plan ? [seg] : []),
+          ...(s.empty
+            ? [el("h3", {}, "Your season starts here")]
+            : [
+                el("dl", { class: "kpis" }, kpi("km of running", num(s.run.km)), kpi(s.run.runs === 1 ? "run" : "runs", num(s.run.runs)), kpi("hours", num(s.run.minutes / 60)), s.run.climb_m ? kpi("metres up", num(s.run.climb_m)) : null),
+                el(
+                  "ul",
+                  { class: "rows" },
+                  s.biggest_week ? row("trends", "Biggest week", `Week of ${day(s.biggest_week.week)}`, `${num(s.biggest_week.km, 1)} km`, () => openWeek(s.biggest_week!.week)) : null,
+                  s.longest ? row("route", "Longest run", day(s.longest.date), `${num(s.longest.km, 1)} km`, to(s.longest.id)) : null,
+                  ...s.races.map((r) => row("flag", r.name, `${num(r.km, 1)} km, ${day(r.date)}`, fmtClock(r.time_s), to(r.id))),
+                  ...(pbs.length ? pbs : s.bests).map((b) => row("spark", b.label, `${b.pb ? "New best" : "Season's best"}, ${day(b.date)}`, fmtClock(b.time_s), to(b.activity))),
+                ),
+                s.weeks_with_target ? el("p", {}, `Target met in ${s.weeks_met} of ${s.weeks_with_target} weeks`) : null,
+                s.cross.line ? el("p", { class: "sub" }, s.cross.line) : null,
+              ].filter((x) => x !== null)),
+          el("p", { class: "sub" }, s.closing),
+        );
+        card.hidden = false;
+      })
+      .catch(() => {});
+  void load("year");
+  return card;
+}
+
 /** Anxiety before and after runs: arrives on its own, and isn't there while the questions are off. */
 function anxietySlot(weeks: number): HTMLElement {
   const slot = el("div", { hidden: true });
@@ -83,6 +144,18 @@ function anxietySlot(weeks: number): HTMLElement {
     if (card) slot.replaceWith(card);
   });
   return slot;
+}
+
+/** A card's head with how it's worked out behind the ⓘ, so the card leads with what it found. */
+function howHead(title: string, how: string): HTMLElement {
+  const text = el("p", { class: "sub", hidden: true }, how);
+  const b = el("button", { type: "button", class: "icon-btn", "aria-label": "How it's worked out", "aria-expanded": "false" }, icon("info", "ic sm"));
+  b.onclick = () => {
+    text.hidden = !text.hidden;
+    b.setAttribute("aria-expanded", String(!text.hidden));
+    b.setAttribute("aria-label", text.hidden ? "How it's worked out" : "Hide how it's worked out");
+  };
+  return el("div", { class: "card-head" }, el("div", {}, el("h2", {}, title), text), b);
 }
 
 function totalsRow(d: Dashboard): HTMLElement {
@@ -215,7 +288,7 @@ function consistencyCard(d: Dashboard): HTMLElement {
   return el(
     "section",
     { class: "card", "data-reveal": "" },
-    el("div", { class: "card-head" }, el("div", {}, el("h2", {}, "Consistency"), el("p", { class: "sub" }, "Every day you trained, shaded by its effort. Tap one to open it."))),
+    howHead("Consistency", "Every day you trained, shaded by its effort. Tap one to open it."),
     el(
       "dl",
       { class: "kpis" },
@@ -345,15 +418,15 @@ function dayGrid(weeks: number): HTMLElement {
 function zonesCard(d: Dashboard): HTMLElement {
   const total = d.zones.zones.reduce((n, z) => n + z.seconds, 0);
   const body = el("div", { class: "zones" });
-  if (total) stackBar(body, d.zones.zones.map((z, i) => ({ name: `Z${z.zone} ${z.name}`, value: z.seconds, color: ZONE_COLORS[i]! })), (s) => fmtDuration(s / 60) || "<1 min");
+  if (total) stackBar(body, d.zones.zones.map((z, i) => ({ name: `Z${z.zone} ${z.name}`, value: z.seconds, color: ZONE_COLORS[i]! })), zoneTime);
   const easy = total ? Math.round(((d.zones.zones[0]!.seconds + d.zones.zones[1]!.seconds) / total) * 100) : 0;
   return el(
     "section",
     { class: "card", "data-reveal": "" },
     el("div", { class: "card-head" }, el("div", {}, el("h2", {}, "Intensity mix"), el("p", { class: "sub" }, total ? `${easy}% easy (zones 1–2) across ${d.zones.activities} workouts. Most plans aim for about 80% easy.` : "Needs workouts with heart rate"))),
     total ? body : el("p", { class: "empty" }, "No heart-rate time series in this range yet."),
-    total ? legend(d.zones.zones.map((z, i) => ({ name: `Z${z.zone} ${z.name} · ${fmtDuration(z.seconds / 60) || "0 min"}`, color: ZONE_COLORS[i]!, shape: "rect" as const }))) : null,
-    total ? tableTwin(["Zone", "Time", "Share"], d.zones.zones.map((z) => [`Z${z.zone} ${z.name}`, fmtDuration(z.seconds / 60) || "0 min", `${Math.round((z.seconds / total) * 100)}%`])) : null,
+    total ? legend(d.zones.zones.map((z, i) => ({ name: `Z${z.zone} ${z.name} · ${zoneTime(z.seconds)}`, color: ZONE_COLORS[i]!, shape: "rect" as const }))) : null,
+    total ? tableTwin(["Zone", "Time", "Share"], d.zones.zones.map((z) => [`Z${z.zone} ${z.name}`, zoneTime(z.seconds), `${Math.round((z.seconds / total) * 100)}%`])) : null,
   );
 }
 
@@ -375,7 +448,7 @@ function efficiencyCard(d: Dashboard): HTMLElement {
   return el(
     "section",
     { class: "card", "data-reveal": "" },
-    el("div", { class: "card-head" }, el("div", {}, el("h2", {}, "Easy-run efficiency"), el("p", { class: "sub" }, "How far you go per heartbeat on easy runs. Up means the same effort carries you further."))),
+    howHead("Easy-run efficiency", "How far you go per heartbeat on easy runs. Up means the same effort carries you further."),
     e.length >= 2 ? chart : el("p", { class: "empty" }, "Needs a few weeks of easy runs with heart rate."),
     e.length ? tableTwin(["Week", "Per beat", "Easy pace", "Runs"], e.map((w) => [w.week, `${num(w.m_per_beat, 2)} m`, w.easy_pace ? `${w.easy_pace} /km` : "–", String(w.runs)])) : null,
   );
@@ -406,7 +479,7 @@ function durabilityCard(weeks: number): HTMLElement {
         );
       const held = (x: Durability["runs"][number]) => (x.holds_until_min === null ? "to the end" : `slipped from ${x.holds_until_min} min`);
       card.replaceChildren(
-        el("div", { class: "card-head" }, el("div", {}, el("h2", {}, "Long runs: does the effort hold?"), el("p", { class: "sub" }, "Heart rate against hill-adjusted pace, the second half against the first. Under 5% is a well-built aerobic base; heat and tired legs push it up."))),
+        howHead("Long runs: does the effort hold?", "Heart rate against hill-adjusted pace, the second half against the first. Under 5% is a well-built aerobic base; heat and tired legs push it up."),
         el("p", {}, r.summary),
         ...(steady.length >= 2 ? [chart] : []),
         tableTwin(
@@ -425,7 +498,7 @@ function bestsCard(d: Dashboard): HTMLElement {
   return el(
     "section",
     { class: "card list-card", "data-reveal": "" },
-    el("div", { class: "card-head" }, el("div", {}, el("h2", {}, "Personal bests"), el("p", { class: "sub" }, "From Strava best efforts on synced runs"))),
+    howHead("Personal bests", "From Strava best efforts on synced runs"),
     bests.length
       ? el(
           "ul",
@@ -477,12 +550,6 @@ async function drawWeek(body: HTMLElement, show: (nodes: Node[], dir: -1 | 0 | 1
     nextBtn,
   );
 
-  const delta = (now: number, before: number, unit: string, digits = 0) => {
-    if (!before) return w.current ? "so far" : "";
-    const d = now - before;
-    if (Math.abs(d) < (digits ? 0.05 : 0.5)) return "same as the week before";
-    return `${d > 0 ? "+" : "−"}${num(Math.abs(d), digits)}${unit} on the week before`;
-  };
   const tile = (label: string, value: number, fmt: (n: number) => string, from: number | undefined, unit: string, sub: string) => {
     const v = el("span", { class: "tile-value" }, fmt(from ?? value));
     v.dataset.value = String(from ?? value);
@@ -490,13 +557,16 @@ async function drawWeek(body: HTMLElement, show: (nodes: Node[], dir: -1 | 0 | 1
     return el("div", { class: "tile" }, el("span", { class: "tile-label" }, label), el("span", { class: "tile-row" }, v, unit ? el("small", {}, ` ${unit}`) : null), el("span", { class: "tile-sub" }, sub));
   };
   const was = shownTotals;
-  shownTotals = { km: w.totals.km, hours: w.totals.minutes / 60, load: w.totals.load };
+  // Effort as a share of your usual week (a bare score means nothing on its own); the score only
+  // until there's a usual week to measure it by.
+  const share = w.usual.load ? (w.totals.load / w.usual.load) * 100 : null;
+  shownTotals = { km: w.totals.km, hours: w.totals.minutes / 60, load: share ?? w.totals.load };
   const tiles = el(
     "section",
     { class: "tiles", "aria-label": "Week totals", "data-reveal": "" },
-    tile("Distance", w.totals.km, (n) => num(n, 1), was?.km, "km", delta(w.totals.km, w.previous.km, " km", 1)),
-    tile("Time", w.totals.minutes / 60, (h) => fmtDuration(h * 60) || "0 min", was?.hours, "", delta(w.totals.minutes / 60, w.previous.minutes / 60, " h", 1)),
-    tile("Effort", w.totals.load, (n) => num(n), was?.load, "", w.usual.load ? `usual week ${num(w.usual.load)}` : `${w.totals.workouts} workouts`),
+    tile("Distance", w.totals.km, (n) => num(n, 1), was?.km, "km", weekDelta(w.totals.km, w.previous.km, " km", 1, w.current)),
+    tile("Time", w.totals.minutes / 60, (h) => fmtDuration(h * 60) || "0 min", was?.hours, "", weekDelta(w.totals.minutes / 60, w.previous.minutes / 60, " h", 1, w.current)),
+    tile("Effort", share ?? w.totals.load, (n) => num(n), was?.load, share === null ? "" : "%", share === null ? `${w.totals.workouts} workout${w.totals.workouts === 1 ? "" : "s"}` : "of your usual week"),
   );
 
   // Day by day: distance when the week has any, else time.
@@ -537,16 +607,16 @@ async function drawWeek(body: HTMLElement, show: (nodes: Node[], dir: -1 | 0 | 1
 
   const zoneTotal = w.zones.reduce((n, z) => n + z.seconds, 0);
   const zoneBar = el("div", {});
-  if (zoneTotal) queueMicrotask(() => stackBar(zoneBar, w.zones.map((z, i) => ({ name: `Z${z.zone} ${z.name}`, value: z.seconds, color: ZONE_COLORS[i]! })), (v) => fmtDuration(v / 60) || "0 min"));
+  if (zoneTotal) queueMicrotask(() => stackBar(zoneBar, w.zones.map((z, i) => ({ name: `Z${z.zone} ${z.name}`, value: z.seconds, color: ZONE_COLORS[i]! })), zoneTime));
   const easy = zoneTotal ? Math.round(((w.zones[0]!.seconds + w.zones[1]!.seconds) / zoneTotal) * 100) : 0;
   const mixCard = el(
     "section",
     { class: "card", "data-reveal": "" },
     el("div", { class: "card-head" }, el("div", {}, el("h2", {}, "Intensity and sports"), el("p", { class: "sub" }, zoneTotal ? `${easy}% easy (zones 1–2)` : "No heart rate this week"))),
     zoneTotal ? zoneBar : null,
-    zoneTotal ? legend(w.zones.map((z, i) => ({ name: `Z${z.zone} ${z.name} · ${fmtDuration(z.seconds / 60) || "0 min"}`, color: ZONE_COLORS[i]!, shape: "rect" as const }))) : null,
+    zoneTotal ? legend(w.zones.map((z, i) => ({ name: `Z${z.zone} ${z.name} · ${zoneTime(z.seconds)}`, color: ZONE_COLORS[i]!, shape: "rect" as const }))) : null,
     w.sports.length
-      ? el("dl", { class: "kpis" }, ...w.sports.slice(0, 3).map((s) => el("div", {}, el("dt", {}, SPORT_NAME[s.sport] ?? s.sport), el("dd", {}, s.km ? `${num(s.km, 1)} km` : fmtDuration(s.minutes)))))
+      ? el("dl", { class: "kpis" }, ...w.sports.slice(0, 3).map((s) => el("div", {}, el("dt", {}, SPORT_NAME[s.sport] ?? sportTitle(s.sport)), el("dd", {}, s.km ? `${num(s.km, 1)} km` : fmtDuration(s.minutes)))))
       : null,
   );
 

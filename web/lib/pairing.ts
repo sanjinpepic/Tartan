@@ -43,7 +43,7 @@ export const normUrl = (s: string) => {
   return /^https?:\/\//i.test(t) ? t : `http://${t}`;
 };
 /** "Pixel 8" from the user agent, else "Phone". */
-export const phoneName = () => /Android [\d.]+; ([^;)]+)/.exec(navigator.userAgent)?.[1]?.replace(/ Build.*$/, "").trim() || "Phone";
+export const phoneName = () => /Android [\d.]+; ([^;)]+)/.exec(navigator.userAgent)?.[1]?.replace(/ Build.*$/, "").trim() || /iPhone|iPad/.exec(navigator.userAgent)?.[0] || "Phone";
 
 /** Pair with the PC at these addresses (space or comma separated) with the code it shows. */
 export async function pairPhone(urls: string, code: string): Promise<Link> {

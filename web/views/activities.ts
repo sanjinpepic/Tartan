@@ -1,5 +1,5 @@
 /** Activities: every workout once, grouped by week, searchable. */
-import { dateShort, dayName, el, fmtDuration, hhmm, icon, num, sportIcon } from "../lib/dom.ts";
+import { dateShort, dayName, el, fmtDuration, hhmm, icon, num, sportIcon, sportTitle, startOf, weatherInline } from "../lib/dom.ts";
 import { revealOnScroll, swap } from "../lib/motion.ts";
 import { app, hooks } from "../state.ts";
 import type { Activity } from "../types.ts";
@@ -17,7 +17,7 @@ let filter: (typeof FILTERS)[number]["id"] = "all";
 let query = "";
 
 export function activityRow(a: Activity): HTMLElement {
-  const d = new Date(a.start);
+  const d = startOf(a);
   const btn = el(
     "button",
     // No aria-label: the row reads as it looks (name, when, where from, distance, time, pace).
@@ -26,8 +26,8 @@ export function activityRow(a: Activity): HTMLElement {
     el(
       "span",
       { class: "row-main" },
-      el("b", { class: "row-title" }, a.name ?? a.sport),
-      el("span", { class: "row-sub with-src" }, el("span", { class: "when" }, `${dayName(d)} ${dateShort(d)} · ${hhmm(d)}`), sourceBadges(a.sources, { labels: false })),
+      el("b", { class: "row-title" }, a.name ?? sportTitle(a.sport)),
+      el("span", { class: "row-sub with-src" }, el("span", { class: "when" }, `${dayName(d)} ${dateShort(d)} · ${hhmm(d)}`), sourceBadges(a.sources, { labels: false }), a.weather ? weatherInline(a.weather) : null),
     ),
     el(
       "span",
@@ -48,8 +48,7 @@ const family = (sport: string) => {
   return "other";
 };
 
-function weekStart(iso: string): string {
-  const d = new Date(iso);
+function weekStart(d: Date): string {
   d.setHours(0, 0, 0, 0);
   d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
   return d.toISOString();
@@ -84,7 +83,7 @@ export async function renderActivities(root: HTMLElement): Promise<void> {
           { class: "empty-card" },
           el("h3", {}, all.length ? "Nothing matches" : "No workouts yet"),
           el("p", {}, all.length ? "Try another search or sport." : "Connect Strava for your full history, or back up the watch. Each workout appears once even when it is in both."),
-          all.length ? null : el("a", { class: "btn tonal", href: "#settings" }, "Connect Strava or the watch"),
+          all.length ? null : el("a", { class: "btn tonal", href: "#settings/sources" }, "Connect Strava or the watch"),
         );
       if (painted) void swap(list, empty, dir);
       else list.replaceChildren(empty);
@@ -93,7 +92,7 @@ export async function renderActivities(root: HTMLElement): Promise<void> {
     }
     const groups = new Map<string, Activity[]>();
     for (const a of rows.slice(0, 400)) {
-      const k = weekStart(a.start);
+      const k = weekStart(startOf(a));
       groups.set(k, [...(groups.get(k) ?? []), a]);
     }
     const nodes: Node[] = [

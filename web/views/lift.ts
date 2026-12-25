@@ -105,7 +105,7 @@ export async function renderLift(root: HTMLElement): Promise<void> {
         restTimer = null;
         return;
       }
-      const left = Math.round((restEnd - Date.now()) / 1000);
+      const left = Math.ceil((restEnd - Date.now()) / 1000);
       if (left <= 0) {
         if (restTimer) clearInterval(restTimer);
         restTimer = null;

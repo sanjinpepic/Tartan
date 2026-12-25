@@ -7,8 +7,8 @@ import { FEELING_NAME, type Feeling } from "../../src/sbem.ts";
 import type { PainArea } from "../../src/readiness.ts";
 import { areaName, areaPicker } from "../lib/areas.ts";
 import type { RunNote, NoteTag } from "../../src/run-notes.ts";
-import { el, icon } from "../lib/dom.ts";
-import { act, app, notify } from "../state.ts";
+import { el, icon, removeWithUndo } from "../lib/dom.ts";
+import { app, notify } from "../state.ts";
 import { canDictate, dictate, type Dictation } from "../lib/speech.ts";
 
 /** Keep the newest words in view as they come, like a text-TV ticker (the box is one line). */
@@ -98,25 +98,35 @@ export function feelingLine(f: number): HTMLElement {
 
 export function howItWent(runId: string, feeling?: number): HTMLElement {
   const card = el("section", { class: "card flat notes-card" });
-  const draw = (notes: RunNote[], felt: number | null) => {
+  /** Notes taken off the list but not yet gone for good. */
+  const removing = new Set<string>();
+  const row = (n: RunNote): HTMLElement => {
+    const { label, ic } = TAG[n.tag];
+    const del = el("button", { type: "button", class: "icon-btn small", "aria-label": `Remove this ${label.toLowerCase()}` }, icon("close", "ic sm"));
+    const li = el("li", { class: `run-note t-${n.tag}` }, el("span", { class: "note-tag" }, icon(ic, "ic xs"), label, n.area ? ` · ${where(n.area)}` : ""), n.text ? el("span", { class: "note-text" }, n.text) : null, del);
+    del.onclick = () => {
+      removing.add(n.id);
+      const commit = () =>
+        app.api.request(`/api/notes/${encodeURIComponent(n.id)}`, { method: "DELETE" }).catch((e: Error) => {
+          notify(`Note failed: ${e.message}`, "error");
+          throw e;
+        });
+      removeWithUndo(li, `${label} removed`, commit, () => removing.delete(n.id));
+    };
+    return li;
+  };
+  const draw = (all: RunNote[], felt: number | null) => {
+    const notes = all.filter((n) => !removing.has(n.id));
     const list = notes.length
       ? el(
           "ul",
           { class: "run-notes" },
-          ...notes.map((n) => {
-            const del = el("button", { type: "button", class: "icon-btn small", "aria-label": `Remove this ${TAG[n.tag].label.toLowerCase()}` }, icon("close", "ic sm"));
-            del.onclick = () =>
-              act(del, "Note", async () => {
-                await app.api.request(`/api/notes/${encodeURIComponent(n.id)}`, { method: "DELETE" });
-                draw(notes.filter((x) => x.id !== n.id), felt);
-              });
-            return el("li", { class: `run-note t-${n.tag}` }, el("span", { class: "note-tag" }, icon(TAG[n.tag].ic, "ic xs"), TAG[n.tag].label, n.area ? ` · ${where(n.area)}` : ""), n.text ? el("span", { class: "note-text" }, n.text) : null, del);
-          }),
+          ...notes.map(row),
         )
       : null;
     const add = form(runId, (next) => draw(next, felt));
     card.replaceChildren(
-      ...[el("h3", {}, "How it went"), felt ? feelingLine(felt) : null, list, notes.length ? el("details", { class: "more" }, el("summary", {}, "Add a note"), add) : add].filter((x): x is HTMLElement => !!x),
+      ...[el("h3", {}, "Your notes"), felt ? feelingLine(felt) : null, list, notes.length ? el("details", { class: "more" }, el("summary", {}, "Add a note"), add) : add].filter((x): x is HTMLElement => !!x),
     );
   };
   draw([], feeling ?? null);

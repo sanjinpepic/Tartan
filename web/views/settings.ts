@@ -6,7 +6,7 @@ import { setShellParts, shellAvailable, shellParts } from "../lib/shell.ts";
 import { healthConnectCard } from "./health-connect.ts";
 import { WEEKLY_OFF } from "../lib/weekly.ts";
 import { demoChoice, forgetSex, setDemoChoice } from "../lib/demo-body.ts";
-import { ago, el, fmtBytes, icon, page } from "../lib/dom.ts";
+import { ago, el, fmtBytes, icon, page, removeWithUndo, twoTaps } from "../lib/dom.ts";
 import { act, app, deviceMode, isNative, notify, onLog } from "../state.ts";
 import type { Goals, PlanView, ScheduleView, Targets } from "../types.ts";
 import { saveFile } from "../lib/files.ts";
@@ -69,7 +69,7 @@ const GROUPS = [
   { id: "training", label: "Training", sub: "Your targets, heart rate and plan." },
   { id: "coach", label: "Coach", sub: "The AI behind your coach." },
   { id: "watch", label: "Watch", sub: "Guided workouts, your week on a face, and routes." },
-  { id: "more", label: "More", sub: "Your PC and your data. AI agents, the face builder and the log are under Advanced." },
+  { id: "more", label: "More", sub: `${isNative ? "Your PC" : "Your phone"} and your data. AI agents, the face builder and the log are under Advanced.` },
 ] as const;
 type Group = (typeof GROUPS)[number]["id"];
 let group: Group = "sources";
@@ -138,10 +138,10 @@ export async function renderSettings(root: HTMLElement): Promise<void> {
   };
   root.append(
     pane("sources", ...sources, deviceMode ? healthConnectCard() : undefined, planWatchCard()),
-    pane("training", targetsSection(targets.goals), timesSection(times, !!plan?.plan), profileSection(prof), shoesCard(), demosCard(prof.sex), planSection(plan, () => void renderSettings(root))),
+    pane("training", targetsSection(targets.goals, !!plan?.plan), timesSection(times, !!plan?.plan), badWeatherSection(times), profileSection(prof), shoesCard(), demosCard(prof.sex), planSection(plan, () => void renderSettings(root))),
     pane("coach", setupCard(coach, () => void renderSettings(root)), approvalSetting(plan?.approval ?? "ask"), weeklySetting(), memoryCard()),
     pane("watch", workoutsCard(), weekFaceCard(plan), routesNote()),
-    pane("more", coloursCard(), tartan2Card(), link, backupCard(), dataSection(info), advancedSection(info, faces)),
+    pane("more", coloursCard(), tartan2Card(), link, backupCard(), dataSection(info), feedbackSection(), advancedSection(info, faces)),
   );
   show();
 }
@@ -162,28 +162,15 @@ function planSection(v: PlanView | null, changed: () => void): HTMLElement {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       await saveFile(`training-plan-${v.today}.csv`, await res.text(), "text/csv");
     });
-  // Two taps: the first arms it for a few seconds.
   const reset = el("button", { type: "button", class: "btn text danger" }, "Reset plan");
-  let armed = 0;
-  reset.onclick = () => {
-    if (!armed) {
-      reset.textContent = "Tap again to clear the plan";
-      reset.classList.add("armed");
-      armed = window.setTimeout(() => {
-        armed = 0;
-        reset.textContent = "Reset plan";
-        reset.classList.remove("armed");
-      }, 4000);
-      return;
-    }
-    clearTimeout(armed);
-    void act(reset, "Reset", async () => {
+  twoTaps(reset, "Tap again to clear the plan", () =>
+    act(reset, "Reset", async () => {
       await app.api.request("/api/plan/reset", { method: "POST" });
       void syncSchedule();
       notify("Plan cleared. Your coach can make a new one on the Coach tab.");
       changed();
-    });
-  };
+    }),
+  );
   sec.append(
     el("p", { class: "sub" }, `${p.title} · ${v.weeks.length} week${v.weeks.length === 1 ? "" : "s"} · updated ${ago(new Date(p.updated))}`),
     el("div", { class: "row" }, exportBtn, reset),
@@ -269,7 +256,7 @@ function timesSection(initial: ScheduleView | null, hasPlan: boolean): HTMLEleme
         if (on && !(await allowReminders().catch(() => false))) {
           rs.setAttribute("aria-checked", "false");
           rs.disabled = false;
-          return notify("Notifications are off for Tartan. Turn them on in Android's settings for the app.", "error");
+          return notify("Notifications are off for Tartan. Turn them on in the phone's settings for Tartan.", "error");
         }
         trySave({ remind: { ...p.remind, on } }, on ? "Reminders on." : "Reminders off.");
       };
@@ -285,7 +272,7 @@ function timesSection(initial: ScheduleView | null, hasPlan: boolean): HTMLEleme
         if (on && !(await allowReminders().catch(() => false))) {
           as.setAttribute("aria-checked", "false");
           as.disabled = false;
-          return notify("Notifications are off for Tartan. Turn them on in Android's settings for the app.", "error");
+          return notify("Notifications are off for Tartan. Turn them on in the phone's settings for Tartan.", "error");
         }
         trySave({ remind: { ...p.remind, after: on } }, on ? "Nudges after sessions on." : "Nudges after sessions off.");
       };
@@ -300,7 +287,7 @@ function timesSection(initial: ScheduleView | null, hasPlan: boolean): HTMLEleme
       const pick = async () => {
         const list = await writableCalendars().catch(() => null);
         if (!list) {
-          notify("Tartan can't reach your calendar. Allow it in Android's settings for the app.", "error");
+          notify("Tartan can't reach your calendar. Allow it in the phone's settings for Tartan.", "error");
           return null;
         }
         if (!list.length) {
@@ -366,6 +353,50 @@ function timesSection(initial: ScheduleView | null, hasPlan: boolean): HTMLEleme
   return sec;
 }
 
+const BAD_WEATHER = [["run", "Run anyway", "Running in any weather."], ["swim", "Swim", "A swim on bad-weather days."], ["ride", "Bike", "A ride on bad-weather days."], ["treadmill", "Treadmill", "The treadmill on bad-weather days."]] as const;
+/** What puts you off, as the engine names it (src/schedule.ts AVOID). */
+const AVOID: Array<[string, string]> = [["ice", "Ice and snow"], ["rain", "Heavy rain"], ["wind", "Strong wind"], ["cold", "Cold"], ["heat", "Heat"], ["dark", "The dark"]];
+
+/** On a bad-weather day: run anyway (nothing offered), or a swim, a ride, the treadmill; and what counts as bad. */
+function badWeatherSection(initial: ScheduleView | null): HTMLElement | undefined {
+  if (!initial) return undefined;
+  const sec = el("section", { class: "card setup" });
+  const save = async (next: Partial<ScheduleView["prefs"]>, said?: string) => {
+    try {
+      const res = await app.api.request("/api/schedule", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(next) });
+      if (!res.ok) throw new Error(String(res.status));
+      if (said) notify(said);
+      draw(((await res.json()) as ScheduleView).prefs);
+    } catch (e) {
+      notify(`Couldn't save: ${(e as Error).message}`, "error");
+    }
+  };
+  const draw = (p: ScheduleView["prefs"]) => {
+    const avoid = p.avoid ?? [];
+    const pick = (label: string, options: ReadonlyArray<readonly [string, boolean, () => void]>) =>
+      el("div", { class: "segmented snug", role: "radiogroup", "aria-label": label }, ...options.map(([name, on, choose]) => el("button", { type: "button", role: "radio", class: "seg", "aria-checked": String(on), onclick: () => !on && choose() }, name)));
+    const chips = AVOID.map(([id, label]) => {
+      const on = avoid.includes(id);
+      const c = el("button", { type: "button", role: "checkbox", class: "chip answer", "aria-checked": String(on) }, label);
+      c.onclick = () => {
+        const next = AVOID.map(([a]) => a).filter((a) => (a === id ? !on : avoid.includes(a)));
+        void save({ avoid: next }, next.length ? "Today will suggest a change on those days." : "Nothing puts you off: Today suggests only when you ask.");
+      };
+      return c;
+    });
+    sec.replaceChildren(
+      el("h2", {}, icon("drop", "ic"), "On a bad-weather day"),
+      el("p", { class: "sub" }, "I'd rather… What Today offers instead of a run, when what puts you off is in the forecast, or when you ask. A hard session is never swapped for a swim or a ride: it moves to a better day."),
+      pick("On a bad-weather day", BAD_WEATHER.map(([id, name, said]) => [name, (p.bad_weather ?? "run") === id, () => void save({ bad_weather: id }, said)] as const)),
+      el("div", { class: "field" }, el("span", {}, "What puts you off?"), el("div", { class: "chips puts-off", role: "group", "aria-label": "What puts you off?" }, ...chips)),
+      ...(avoid.includes("cold") ? [el("div", { class: "field" }, el("span", {}, "Cold is below"), pick("Cold is below", [-10, -5, 0, 5].map((t) => [`${t} °C`, (p.cold_below ?? 0) === t, () => void save({ cold_below: t })] as const)))] : []),
+      el("p", { class: "footnote" }, "On those days Today suggests a change, inside the session. Nothing ticked: only when you ask, or when your own habits clearly say so."),
+    );
+  };
+  draw(initial.prefs);
+  return sec;
+}
+
 const RACES: Array<[string, number]> = [["5 km", 5], ["10 km", 10], ["Half marathon", 21.0975], ["Marathon", 42.195]];
 
 /** "1:52:30", "52:30" or "52" (minutes) → seconds. */
@@ -378,7 +409,7 @@ function parseTime(s: string): number | undefined {
   return undefined;
 }
 
-function targetsSection(g: Goals): HTMLElement {
+function targetsSection(g: Goals, hasPlan: boolean): HTMLElement {
   const numIn = (v: number | undefined, step = "0.5") => el("input", { type: "number", min: "0", step, inputmode: "decimal", value: v ? String(v) : "", placeholder: "none" });
   const km = numIn(g.weekly_km, "1");
   const workouts = numIn(g.weekly_workouts, "1");
@@ -403,7 +434,7 @@ function targetsSection(g: Goals): HTMLElement {
     "form",
     { class: "card setup", id: "targets" },
     el("h2", {}, icon("spark", "ic"), "Targets"),
-    el("p", { class: "sub" }, "Today tracks this week against them, Progress shows how often you hit them, and the coach plans around them. Leave a field empty for no target."),
+    el("p", { class: "sub" }, `Today tracks this week against them, Progress shows how often you hit them, and the coach plans around them. ${hasPlan ? "While your plan runs, it sets each week's km. " : ""}Leave a field empty for no target.`),
     el("div", { class: "grid-fields three" }, el("label", { class: "field" }, el("span", {}, "Distance a week (km)"), km), el("label", { class: "field" }, el("span", {}, "Workouts a week"), workouts), el("label", { class: "field" }, el("span", {}, "Long run (km)"), longRun)),
     el("label", { class: "field" }, el("span", {}, "Race"), raceDist),
     raceFields,
@@ -660,6 +691,19 @@ function tartan2Card(): HTMLElement | undefined {
   );
 }
 
+/** Feedback for Tartan's developer: an issue on GitHub, filled in; you see and edit it before sending. */
+function feedbackSection(): HTMLElement {
+  const about = `Tartan ${pkg.version}, build ${BUILD}, on a ${isNative ? "phone" : "computer"}`;
+  const q = new URLSearchParams({ title: "", body: `**What happened, or what would help:**\n\n\n**Steps, if it's a problem:**\n1. \n\n---\n${about}\n(Attach the log from Settings → More → Advanced → Activity log → Copy log, if it's about a sync or the watch.)` });
+  return el(
+    "section",
+    { class: "card" },
+    el("h2", {}, icon("send", "ic"), "Send feedback"),
+    el("p", { class: "sub" }, "You see everything before it's sent."),
+    el("div", { class: "row" }, el("a", { class: "btn tonal", href: `https://github.com/sanjinpepic/Tartan/issues/new?${q}`, target: "_blank", rel: "noopener" }, "Write to the developer")),
+  );
+}
+
 function dataSection(info: ServerInfo | null): HTMLElement {
   const replay = el("button", { type: "button", class: "btn text small" }, "Replay the intro");
   replay.onclick = () => void maybeOnboard(true);
@@ -669,6 +713,7 @@ function dataSection(info: ServerInfo | null): HTMLElement {
     el("h2", {}, icon("folder", "ic"), "Your data"),
     el("p", { class: "sub" }, ...(deviceMode ? ["Everything is kept in this app's private storage on the phone"] : ["Everything is plain files in ", el("code", {}, info?.dataDir ?? "data/")]), ": watch files, Strava activities and streams, coach conversations and the sync log."),
     el("div", { class: "row" }, replay),
+    el("p", { class: "footnote" }, `Version ${pkg.version}`),
   );
 }
 
@@ -710,12 +755,18 @@ function memoryCard(): HTMLElement {
     list.replaceChildren(
       ...live.map((n) => {
         const forget = el("button", { type: "button", class: "icon-btn", "aria-label": `Forget: ${n.text}` }, icon("close", "ic sm"));
+        const li = el("li", {}, el("span", { class: "memory-kind" }, KIND[n.kind] ?? n.kind), el("span", { class: "memory-text" }, n.text), forget);
         forget.onclick = () =>
-          act(forget, "Forgetting a note", async () => {
-            await app.api.request(`/api/coach/memory/${encodeURIComponent(n.id)}`, { method: "DELETE" });
-            show(notes.filter((x) => x.id !== n.id));
-          });
-        return el("li", {}, el("span", { class: "memory-kind" }, KIND[n.kind] ?? n.kind), el("span", { class: "memory-text" }, n.text), forget);
+          removeWithUndo(li, `Forgotten: ${n.text}`, () =>
+            app.api.request(`/api/coach/memory/${encodeURIComponent(n.id)}`, { method: "DELETE" }).then(
+              () => (empty.hidden = list.children.length > 1),
+              (e: Error) => {
+                notify(`Forgetting a note failed: ${e.message}`, "error");
+                throw e;
+              },
+            ),
+          );
+        return li;
       }),
     );
   };

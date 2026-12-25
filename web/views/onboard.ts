@@ -64,7 +64,7 @@ function trainingTimes(v: ScheduleView | null): HTMLElement[] {
       // Android asks for notifications right here, on the tap.
       if (on && !(await allowReminders().catch(() => false))) {
         sw.setAttribute("aria-checked", "false");
-        note.textContent = "Notifications are off for Tartan. You can allow them later in Android's settings, then turn this on in Settings → Training.";
+        note.textContent = "Notifications are off for Tartan. You can allow them later in the phone's settings, then turn this on in Settings → Training.";
       } else await save({ remind: { ...p.remind, on } });
       sw.disabled = false;
     };
@@ -167,6 +167,7 @@ export function openIntro(start: number): void {
                 { class: "ob-choices" },
                 el("button", { type: "button", class: "ob-choice", onclick: () => void go(1) }, el("span", { class: "ob-choice-ic", "aria-hidden": "true" }, icon("spark")), el("span", {}, el("b", {}, "I'm new to Tartan"), el("span", {}, "Set me up: workouts, coach, training times")), icon("chevron", "ic sm")),
                 el("button", { type: "button", class: "ob-choice", onclick: () => void fromPhone() }, el("span", { class: "ob-choice-ic", "aria-hidden": "true" }, icon("phone")), el("span", {}, el("b", {}, "I use Tartan on my phone"), el("span", {}, "Pair it with this PC and bring its data here")), icon("chevron", "ic sm")),
+                el("button", { type: "button", class: "ob-choice", onclick: () => void fromBackup() }, el("span", { class: "ob-choice-ic", "aria-hidden": "true" }, icon("history")), el("span", {}, el("b", {}, "I have a backup"), el("span", {}, "Restore a Tartan backup file")), icon("chevron", "ic sm")),
               ),
             ]
           : []),
@@ -205,7 +206,7 @@ export function openIntro(start: number): void {
         cta: status.ready ? "Continue" : "Skip for now",
         nodes: [
           el("h1", { id: "ob-title", tabindex: "-1" }, "Add your coach"),
-          el("p", { class: "ob-lede" }, "The coach reads your workouts, builds your plan and answers your questions. It runs on your own AI key from Anthropic or Google, so you choose the model and the bill."),
+          el("p", { class: "ob-lede" }, "Tartan makes your plan by its own rules, with no key at all. Want a coach to talk to as well? It reads your workouts, changes the plan when you ask and answers your questions, on your own AI key from Google or Anthropic."),
           setupCard(status, () => void go(3)),
         ],
       };
@@ -236,7 +237,7 @@ export function openIntro(start: number): void {
             ["trends", "Progress", "How your training adds up, week by week"],
           ].map(([ic, name, line], i) => el("li", { style: `--i:${i}` }, el("span", { class: "ob-tab-ic" }, icon(ic!)), el("span", {}, el("b", {}, name!), el("span", {}, line!)))),
         ),
-        el("p", { class: "ob-fine" }, "Settings sit behind the sliders at the top right."),
+        el("p", { class: "ob-fine" }, matchMedia("(min-width: 900px)").matches ? "Settings are at the bottom left, behind the sliders." : "Settings sit behind the sliders at the top right."),
       ],
     }),
   ];
@@ -268,7 +269,7 @@ export function openIntro(start: number): void {
       "div",
       { class: "ob-page" },
       el("h1", { id: "ob-title", tabindex: "-1" }, "Restore your backup"),
-      el("p", { class: "ob-lede" }, "Pick the backup file (tartan-backup-….tartan, from Drive, Files or Documents/Tartan) and give the passphrase you chose. Everything comes back: workouts, plan, coach and its key, lifts and notes."),
+      el("p", { class: "ob-lede" }, `Pick the backup file (tartan-backup-….tartan${deviceMode ? ", from Drive, Files or Documents/Tartan" : ""}) and give the passphrase you chose. Everything comes back: workouts, plan, coach and its key, lifts and notes.`),
       restoreForm(() => {
         store.set(DONE, "1");
         store.set(STEP, null);

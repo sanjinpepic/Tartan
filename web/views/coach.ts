@@ -1,14 +1,20 @@
 /** The coach's conversation (#chat, opened from the Coach tab): a chat that reads your merged training data and can change your plan. */
+import { routeMap } from "../lib/charts.ts";
 import { shellChat } from "../lib/shell.ts";
 import { syncSchedule } from "../lib/schedule.ts";
-import { ago, el, icon, meta, page } from "../lib/dom.ts";
+import { ago, el, icon, num, page } from "../lib/dom.ts";
 import { renderMarkdown } from "../lib/md.ts";
 import { reduced } from "../lib/motion.ts";
 import { act, app, deviceMode, notify, readNdjson } from "../state.ts";
+import { dragToClose } from "./detail.ts";
+import { chips, sheetHead, smallSheet } from "./plan.ts";
+import { reportIssue, starters } from "./plan-words.ts";
 import { largeTitle } from "./today.ts";
 import { coachBadge } from "../lib/badge.ts";
 import { canDictate, dictate, type Dictation } from "../lib/speech.ts";
 import type { ChatImage } from "../../src/coach.ts";
+import type { RouteCard } from "../../src/coach/route-tools.ts";
+import type { PlanView } from "../types.ts";
 
 /** A photo for the coach: at most 1280 px on its long side as JPEG, and a 320 px preview. */
 async function chatImage(f: File): Promise<ChatImage> {
@@ -87,15 +93,69 @@ export interface CoachStatus {
   /** Photos and speaking in the chat, each on unless turned off in Coach settings. */
   photos?: boolean;
   voice?: boolean;
+  /** Who writes plans and weekly reviews: the choice, who that is now, and its model by name. */
+  planner?: { choice: Planner; uses: ProviderId | "rules"; model?: string };
+}
+type Planner = "auto" | "google" | "anthropic" | "rules";
+const WHO: Record<ProviderId | "rules", string> = { google: "Gemini", anthropic: "Claude", modelhub: "Model Hub", rules: "Tartan's rules" };
+
+const NO_ANSWER = "No answer from the coach. Try again in a moment.";
+
+/** A route the coach made or found: its line, how long, how much climb; it opens the route. */
+function routeCard(c: RouteCard): HTMLElement {
+  const map = el("span", { class: "chat-route-map", "aria-hidden": "true" });
+  if (c.preview?.length) routeMap(map, c.preview.map(([lng, lat]) => [lat, lng]), `Map of ${c.name}`);
+  if (c.on_watch) map.append(el("span", { class: "status-pill" }, icon("watch", "ic xs"), "On your watch"));
+  return el(
+    "a",
+    { class: "chat-route", href: `#route/${encodeURIComponent(c.id)}` },
+    c.preview?.length ? map : null,
+    el(
+      "span",
+      { class: "chat-route-main" },
+      el("b", {}, c.name),
+      el("span", { class: "sub" }, [`${num(c.km, 1)} km`, c.ascent_m === undefined ? "" : `${num(c.ascent_m)} m climb`, c.loop ? "loop" : ""].filter(Boolean).join(" · ")),
+      c.scenery ? el("span", { class: "sub" }, c.scenery.replace(/^./, (x) => x.toUpperCase())) : null,
+    ),
+    icon("chevron", "ic sm chev"),
+  );
 }
 
-const SUGGESTIONS = [
-  "How is my training going?",
-  "Make me a training plan",
-  "Was my last run too hard?",
-  "Am I ready for a 10K race?",
-  "Why has my easy pace changed?",
-];
+const REASONS = ["Wrong or unsafe advice", "Made-up numbers", "Offensive or harmful", "Something else"];
+
+/**
+ * Report a coach's reply: why (a few common reasons), a note, and whether to send it to Tartan's
+ * developer as a GitHub issue you see before it's sent. Kept with the chat either way.
+ */
+function openReport(id: string, index: number, reported: (reason: string) => void): void {
+  const { dialog, body, close } = smallSheet("Report this reply");
+  const why = chips("Why", REASONS.map((x): [string, string] => [x, x]), REASONS[0]!);
+  why.group.classList.add("report-why");
+  const note = el("textarea", { class: "plain", rows: 2, maxLength: 1000 });
+  const send = el("input", { type: "checkbox", checked: true });
+  const go = el("button", { type: "button", class: "btn filled" }, "Report");
+  go.onclick = () =>
+    void act(go, "Reporting", async () => {
+      const reason = why.value();
+      const res = await app.api.request("/api/coach/report", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ conversation: id, index, reason, note: note.value }) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const r = (await res.json()) as { question: string; reply: string; by?: string };
+      close();
+      reported(reason);
+      if (send.checked) window.open(reportIssue(reason, note.value, r), "_blank", "noopener");
+    });
+  body.append(
+    el("div", { class: "grabber", "aria-hidden": "true" }),
+    sheetHead("Report this reply", null, close),
+    why.group,
+    el("label", { class: "field" }, el("span", {}, "What was wrong? (optional)"), note),
+    el("label", { class: "check" }, send, el("span", {}, "Also send it to Tartan's developer: opens a GitHub issue you can check first.")),
+    el("div", { class: "row" }, go, el("button", { type: "button", class: "btn text", onclick: close }, "Cancel")),
+  );
+  document.body.append(dialog);
+  dragToClose(dialog);
+  dialog.showModal();
+}
 
 /** The open conversation; undefined: your latest one, null: a new one. */
 let conversation: string | null | undefined;
@@ -121,9 +181,17 @@ export async function renderChat(root: HTMLElement): Promise<void> {
   const historyBtn = el("button", { type: "button", class: "btn tonal small", "aria-label": "Conversations" }, icon("history", "ic sm"), "Chats");
   const newBtn = el("button", { type: "button", class: "btn tonal small", "aria-label": "New conversation" }, icon("plus", "ic sm"), "New");
   const back = el("a", { class: "back-link", href: "#coach" }, el("span", { class: "flip" }, icon("chevron", "ic sm")), "Plan");
-  root.replaceChildren(back, largeTitle("Ask your coach", status.ready ? meta("Reads your workouts, sleep and plan", status.models.find((m) => m.id === status.model)?.label ?? status.model) : undefined, el("div", { class: "row" }, historyBtn, newBtn)));
+  root.replaceChildren(back, largeTitle("Ask your coach", "Reads your workouts, sleep and plan", ...(status.ready ? [el("div", { class: "row" }, historyBtn, newBtn)] : [])));
   if (!status.ready) {
-    root.append(setupCard(status, () => renderChat(root)));
+    root.append(
+      el(
+        "section",
+        { class: "card" },
+        el("h2", {}, "Your plan works without AI"),
+        el("p", { class: "sub" }, `Tartan's own rules write your plan from your targets and recent weeks, and you change it on the Coach tab. To ask the coach questions, add a free Gemini key (two minutes, no card)${status.providers?.some((p) => p.id === "modelhub") ? ", or a model on this phone" : ""}.`),
+        el("div", { class: "row" }, el("a", { class: "btn filled", href: "#settings/coach" }, icon("coach", "ic sm"), "Set up the coach")),
+      ),
+    );
     return;
   }
   const opening = pending;
@@ -166,7 +234,12 @@ export async function renderChat(root: HTMLElement): Promise<void> {
   const syncDrawer = () => root.querySelector(".coach")?.classList.toggle("history-open", !drawer.hidden);
   root.append(el("div", { class: "coach" }, drawer, el("div", { class: "coach-main" }, thread, composer)));
 
-  const empty = () =>
+  const empty = () => {
+    const first = el("div", { class: "suggestions" });
+    void app.api
+      .json<PlanView>("/api/plan")
+      .catch(() => null)
+      .then((v) => first.append(...starters(v).map((s) => el("button", { type: "button", class: "chip action", onclick: () => ask(s) }, s))));
     thread.replaceChildren(
       el(
         "div",
@@ -174,12 +247,40 @@ export async function renderChat(root: HTMLElement): Promise<void> {
         el("span", { class: "coach-mark" }, icon("coach", "ic lg")),
         el("h2", {}, "What would you like to know?"),
         el("p", {}, "The coach reads your workouts, load, zones and takeaways before it answers, and shows you what it checked."),
-        el("div", { class: "suggestions" }, ...SUGGESTIONS.map((s) => el("button", { type: "button", class: "chip action", onclick: () => ask(s) }, s))),
+        first,
         el("p", { class: "footnote" }, "Training guidance, not medical advice. AI can be wrong: for pain, illness or anything that worries you, see a doctor."),
       ),
     );
+  };
 
-  const bubble = (role: "user" | "assistant", text: string, tools: string[] = [], image?: string, by?: string) => {
+  /** Under an answer: who wrote it, Copy message and Report reply (or what it was reported for). */
+  const foot = (b: HTMLElement, text: string, by?: string, reported?: string) => {
+    const copy = el("button", { type: "button", class: "text-btn" }, "Copy message");
+    copy.onclick = () =>
+      void navigator.clipboard.writeText(text).then(
+        () => notify("Copied"),
+        () => notify("Couldn't copy it. Select the text instead.", "error"),
+      );
+    const said = (reason: string) => el("span", { class: "msg-reported" }, `Reported: ${reason}`);
+    const report = el("button", { type: "button", class: "text-btn" }, "Report reply");
+    // Its place in the conversation, as the engine keeps it: one message each, in order, without what never reached it.
+    report.onclick = () => conversation && openReport(conversation, [...thread.querySelectorAll(":scope > .msg:not(.unsent)")].indexOf(b), (reason) => report.replaceWith(said(reason)));
+    b.append(el("div", { class: "msg-foot" }, by ? el("span", { class: "msg-by" }, by) : null, copy, reported ? said(reported) : report));
+  };
+
+  /** An answer that didn't come: why, and Ask again (the question right above it, its photo too while it's here). */
+  const failed = (b: HTMLElement, error: string, sent: ChatImage | null = null) => {
+    const again = el("button", { type: "button", class: "btn tonal small" }, icon("sync", "ic sm"), "Ask again");
+    again.onclick = () => {
+      let q = b.previousElementSibling;
+      while (q && !q.classList.contains("user")) q = q.previousElementSibling;
+      photo = sent;
+      void ask(q?.querySelector(".msg-text")?.textContent ?? "");
+    };
+    b.append(el("p", { class: "msg-error", role: "alert" }, icon("warn", "ic sm"), el("span", {}, error)), el("div", { class: "row" }, again));
+  };
+
+  const bubble = (role: "user" | "assistant", text: string, tools: string[] = [], image?: string) => {
     const b = el("div", { class: `msg ${role}` });
     if (image) b.append(el("img", { class: "msg-photo", src: image, alt: "Photo sent to the coach" }));
     if (tools.length) b.append(el("div", { class: "tool-trail" }, ...tools.map((t) => el("span", { class: "chip quiet" }, icon("check", "ic xs"), t))));
@@ -187,19 +288,21 @@ export async function renderChat(root: HTMLElement): Promise<void> {
     if (role === "assistant") textNode.append(renderMarkdown(text));
     else textNode.textContent = text;
     b.append(textNode);
-    if (by && role === "assistant") b.append(el("div", { class: "msg-by" }, by));
     return b;
   };
 
   const load = async (id: string | null) => {
     conversation = id;
     if (!id) return empty();
-    const c = await app.api.json<{ display: Array<{ role: "user" | "assistant"; text: string; tools?: string[]; image?: string; by?: string; failed?: boolean; error?: string; routes?: Array<{ id: string; name: string; km: number }> }> }>(`/api/coach/conversations/${id}`);
-    // A turn that failed shows its error (the question stays above it); routes shown link to them.
+    const c = await app.api.json<{ display: Array<{ role: "user" | "assistant"; text: string; tools?: string[]; image?: string; by?: string; reported?: string; failed?: boolean; error?: string; routes?: RouteCard[] }> }>(`/api/coach/conversations/${id}`);
+    // A turn that failed shows its error with Ask again (the question stays above it); routes shown open them.
     thread.replaceChildren(
       ...c.display.map((m) => {
-        const b = bubble(m.role, m.failed && m.role === "assistant" ? [m.text, `*${m.error ?? "This answer didn't come through."}*`].filter(Boolean).join("\n\n") : m.text, m.tools, m.image, m.by);
-        for (const r of m.routes ?? []) b.append(el("a", { class: "chip action plan-link", href: `#route/${encodeURIComponent(r.id)}` }, icon("route", "ic sm"), `${r.name} · ${r.km.toFixed(1)} km · open it`));
+        const b = bubble(m.role, m.text, m.tools, m.image);
+        if (m.role === "user") return b;
+        if (m.failed) failed(b, m.error ?? "This answer didn't come through.");
+        b.append(...(m.routes ?? []).map(routeCard));
+        if (m.text) foot(b, m.text, m.by, m.reported);
         return b;
       }),
     );
@@ -213,11 +316,22 @@ export async function renderChat(root: HTMLElement): Promise<void> {
     photo = null;
     showPhoto();
     thread.querySelector(".coach-empty")?.remove();
-    thread.append(bubble("user", text, [], sending?.thumb));
+    const question = bubble("user", text, [], sending?.thumb);
+    thread.append(question);
     const reply = el("div", { class: "msg assistant streaming" });
     const trail = el("div", { class: "tool-trail" });
-    const body = el("div", { class: "msg-text" }, el("span", { class: "typing", "aria-label": "Coach is thinking" }, el("i"), el("i"), el("i")));
-    reply.append(trail, body);
+    const body = el("div", { class: "msg-text" });
+    // What it's doing, for how long once it takes a while, and that leaving is fine. The seconds aren't read out.
+    const [doing, seconds] = [el("span", {}, "Thinking…"), el("span", { "aria-hidden": "true" })];
+    const slow = el("p", { class: "footnote", hidden: true }, "Bigger questions can take a minute or two. You can leave the chat: the answer is kept and shows here when it's done.");
+    const working = el("div", { class: "msg-working" }, el("p", { class: "sub" }, el("span", { class: "typing", "aria-hidden": "true" }, el("i"), el("i"), el("i")), el("span", {}, doing, seconds)), slow);
+    const began = Date.now();
+    const clock = setInterval(() => {
+      const s = Math.floor((Date.now() - began) / 1000);
+      if (s >= 10) seconds.textContent = ` ${s}s`;
+      slow.hidden = s < 30;
+    }, 1000);
+    reply.append(trail, body, working);
     thread.append(reply);
     reply.scrollIntoView({ block: "end", behavior: reduced() ? "auto" : "smooth" });
     input.value = "";
@@ -227,50 +341,67 @@ export async function renderChat(root: HTMLElement): Promise<void> {
     let planned = false;
     let proposed = 0;
     let by = "";
-    const routes: Array<{ id: string; name: string; km: number }> = [];
-    await act(send, "Coach", async () => {
-      const res = await app.api.request("/api/coach/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ conversation, message: text, ...(sending ? { images: [sending] } : {}) }) });
-      await readNdjson(res, (m) => {
-        if (m.type === "conversation") conversation = String(m.id);
-        else if (m.type === "by") by = String(m.label);
-        else if (m.type === "route") routes.push({ id: String(m.id), name: String(m.name), km: Number(m.km) });
-        else if (m.type === "tool") {
-          trail.querySelector(".chip.live")?.classList.remove("live");
-          trail.append(el("span", { class: "chip quiet live" }, el("span", { class: "spinner", "aria-hidden": "true" }), String(m.label)));
-        } else if (m.type === "text") {
-          textSoFar += String(m.delta);
-          // Re-render markdown at most once per frame while streaming.
-          if (!frame) {
-            frame = requestAnimationFrame(() => {
-              frame = 0;
-              body.replaceChildren(renderMarkdown(textSoFar));
-            });
-          }
-        } else if (m.type === "plan") {
-          if (m.proposed) proposed = Number(m.proposed);
-          else planned = true;
-        } else if (m.type === "error") throw new Error(String(m.message));
+    let error = "";
+    let reached = false;
+    const routes: RouteCard[] = [];
+    const settle = () =>
+      trail.querySelectorAll(".chip.live").forEach((c) => {
+        c.classList.remove("live");
+        c.querySelector(".spinner")?.replaceWith(icon("check", "ic xs"));
       });
+    const say = (words: string) => doing.textContent !== words && (doing.textContent = words);
+    await act(send, "Coach", async () => {
+      try {
+        const res = await app.api.request("/api/coach/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ conversation, message: text, ...(sending ? { images: [sending] } : {}) }) });
+        await readNdjson(res, (m) => {
+          if (m.type === "conversation") {
+            conversation = String(m.id);
+            reached = true;
+          } else if (m.type === "by") by = String(m.label);
+          else if (m.type === "route") routes.push(m as unknown as RouteCard);
+          else if (m.type === "tool") {
+            settle();
+            say("Looking it up…");
+            trail.append(el("span", { class: "chip quiet live" }, el("span", { class: "spinner", "aria-hidden": "true" }), String(m.label)));
+          } else if (m.type === "text") {
+            settle();
+            say("Writing…");
+            textSoFar += String(m.delta);
+            // Re-render markdown at most once per frame while streaming.
+            if (!frame) {
+              frame = requestAnimationFrame(() => {
+                frame = 0;
+                body.replaceChildren(renderMarkdown(textSoFar));
+              });
+            }
+          } else if (m.type === "plan") {
+            if (m.proposed) proposed = Number(m.proposed);
+            else planned = true;
+          } else if (m.type === "error") error = String(m.message);
+        });
+      } catch {
+        error ||= NO_ANSWER;
+      }
     });
+    clearInterval(clock);
     cancelAnimationFrame(frame);
     // The plan or the training times may have changed: reminders and calendar follow.
     void syncSchedule();
+    working.remove();
+    settle();
+    if (!reached) for (const b of [question, reply]) b.classList.add("unsent");
+    reply.classList.remove("streaming");
+    if (textSoFar) body.replaceChildren(renderMarkdown(textSoFar));
+    // An answer that didn't come stays, with why and a way to ask again.
+    if (error || (!textSoFar && !planned && !proposed && !routes.length)) failed(reply, error || "This answer didn't come through.", sending);
+    reply.append(...routes.map(routeCard));
     if (planned) reply.append(el("a", { class: "chip action plan-link", href: "#coach" }, icon("plan", "ic sm"), "Plan updated · see the plan"));
-    for (const r of routes) reply.append(el("a", { class: "chip action plan-link", href: `#route/${encodeURIComponent(r.id)}` }, icon("route", "ic sm"), `${r.name} · ${r.km.toFixed(1)} km · open it`));
     // A change to an existing plan waits for you on the Coach tab.
     if (proposed) {
-      reply.append(el("a", { class: "chip action plan-link", href: "#coach" }, icon("plan", "ic sm"), `${proposed} change${proposed > 1 ? "s" : ""} to the plan · review them`));
+      reply.append(el("a", { class: "chip action plan-link", href: "#coach" }, icon("plan", "ic sm"), proposed > 1 ? `${proposed} changes to the plan · review them` : "1 change to the plan · review it"));
       coachBadge(true);
     }
-    trail.querySelectorAll(".chip.live").forEach((c) => {
-      c.classList.remove("live");
-      c.querySelector(".spinner")?.replaceWith(icon("check", "ic xs"));
-    });
-    reply.classList.remove("streaming");
-    if (textSoFar) {
-      body.replaceChildren(renderMarkdown(textSoFar));
-      if (by) reply.append(el("div", { class: "msg-by" }, by));
-    } else reply.remove();
+    if (textSoFar) foot(reply, textSoFar, by);
   };
 
   composer.onsubmit = (e) => {
@@ -344,6 +475,35 @@ const saveFlag = async (flags: { photos?: boolean; voice?: boolean }, said: stri
   notify(said);
 };
 
+/** Who writes plans and runs the weekly reviews, saved as it's picked, and what that means now. */
+function plannerField(status: CoachStatus): HTMLElement {
+  let now = status.planner!;
+  const pick = el("select", { id: "coach-planner" });
+  const line = el("p", { class: "footnote", "aria-live": "polite" });
+  const show = () => {
+    const by = now.model ?? WHO[now.uses];
+    const options: Array<[Planner, string]> = [["auto", `Automatic (now: ${by})`], ["google", "Gemini, with your key"], ["anthropic", "Claude, with your key"], ["rules", "Tartan's rules"]];
+    pick.replaceChildren(...options.map(([v, label]) => el("option", { value: v, selected: v === now.choice }, label)));
+    line.textContent =
+      now.choice === "rules" ? "Tartan's rules write the plan from your targets and recent weeks, and the coach explains it."
+      : now.uses === "rules" ? `No ${now.choice === "auto" ? "cloud" : WHO[now.choice]} key yet, so Tartan's rules write the plan and the coach explains it. Add a Gemini key (its free tier is plenty for a few plans a week) to have it written for you.`
+      : status.provider === "modelhub" ? `${by} writes your plan and reviews each week.`
+      : `${by} writes your plan, changes it when you ask, and reviews each week. Everyday questions stay with the coach.`;
+  };
+  pick.onchange = async () => {
+    try {
+      const res = await app.api.request("/api/coach/settings", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ planner: pick.value }) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      now = ((await res.json()) as CoachStatus).planner ?? now;
+    } catch (e) {
+      notify(`Couldn't save: ${(e as Error).message}`, "error");
+    }
+    show();
+  };
+  show();
+  return el("div", { class: "coach-planner" }, el("div", { class: "field" }, el("label", { for: "coach-planner" }, "Plans and weekly reviews"), pick), line);
+}
+
 export function setupCard(status: CoachStatus, done: () => void): HTMLElement {
   const providers: ProviderInfo[] = status.providers ?? [{ id: "anthropic", label: "Anthropic (Claude)", keyName: "Anthropic API key", keyHelp: "console.anthropic.com → API keys", keySource: status.keySource, model: status.model, models: status.models }];
   let current = providers.find((p) => p.id === status.provider) ?? providers[0]!;
@@ -357,6 +517,7 @@ export function setupCard(status: CoachStatus, done: () => void): HTMLElement {
   const help = el("p", { class: "footnote" });
   const load = el("button", { type: "button", class: "btn text small" }, icon("sync", "ic sm"), "Load models");
   const save = el("button", { type: "submit", class: "btn filled" }, "Save");
+  const keySaid = el("p", { "aria-live": "polite", hidden: true });
   const keyField = el("label", { class: "field" }, keyLabel, key);
 
   const fillModels = (selected: string) => {
@@ -366,6 +527,7 @@ export function setupCard(status: CoachStatus, done: () => void): HTMLElement {
   };
   const show = () => {
     const onPhone = current.id === "modelhub";
+    keySaid.hidden = true;
     keyField.hidden = help.hidden = load.hidden = onPhone;
     if (onPhone) {
       fillModels(current.model);
@@ -395,8 +557,31 @@ export function setupCard(status: CoachStatus, done: () => void): HTMLElement {
         ? { provider: "google", googleModel: model.value, ...(key.value ? { googleKey: key.value } : {}) }
         : { provider: "anthropic", model: model.value, ...(key.value ? { apiKey: key.value } : {}) },
     );
+  /** A typed key, checked with its provider before it's saved: a wrong one never replaces one that works. What it says, or null when it doesn't work (said under the field). */
+  const checked = async (): Promise<string | null> => {
+    const say = (cls: string, ...what: Array<Node | string>) => {
+      keySaid.className = cls;
+      keySaid.replaceChildren(...what);
+      keySaid.hidden = false;
+    };
+    say("footnote", "Checking the key…");
+    const r = await app.api
+      .request("/api/coach/check-key", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ provider: current.id, key: key.value.trim() }) })
+      .then((res) => res.json() as Promise<{ ok: boolean; models?: number; error?: string }>)
+      .catch(() => null);
+    if (!r?.ok) {
+      say("field-error", icon("warn", "ic sm"), r?.error ?? `Couldn't check the key: is ${deviceMode ? "the phone" : "this PC"} online?`);
+      // Save is further down: bring the field and what's wrong with it back into view.
+      key.focus({ preventScroll: true });
+      keySaid.scrollIntoView({ block: "center" });
+      return null;
+    }
+    keySaid.hidden = true;
+    return `The key works: ${WHO[current.id]} is ready (${r.models} models it can use).`;
+  };
   load.onclick = () =>
     act(load, "Loading models", async () => {
+      if (key.value && !(await checked())) return;
       // A key just typed is saved first: the list comes from what that key can use.
       if (key.value) await app.api.request("/api/coach/settings", { method: "PUT", headers: { "content-type": "application/json" }, body: body() });
       const res = await app.api.request(`/api/coach/models?provider=${current.id}`);
@@ -421,18 +606,22 @@ export function setupCard(status: CoachStatus, done: () => void): HTMLElement {
       el("div", { class: "field" }, el("span", { class: "label-row" }, el("label", { for: "coach-model" }, "Model"), load), model),
     ),
     keyField,
+    keySaid,
     help,
+    status.ready && status.planner ? plannerField(status) : null,
     // Photos and speaking in the chat: yours to turn off.
     switchRow("Photos in the chat", "Send a photo with a question (a shoe, a meal, a watch screen, a sore spot). It goes to the coach's model; on the phone's models, to the phone only.", status.photos !== false, (on) => saveFlag({ photos: on }, on ? "Photos are on in the chat." : "Photos are off in the chat.")),
-    switchRow("Speak to the coach", "A mic in the message box: say it instead of typing it. On the phone, Android's own recognizer.", status.voice !== false, (on) => saveFlag({ voice: on }, on ? "Speaking is on in the chat." : "Speaking is off in the chat.")),
+    switchRow("Speak to the coach", "A mic in the message box: say it instead of typing it. On the phone, its own speech recognizer.", status.voice !== false, (on) => saveFlag({ voice: on }, on ? "Speaking is on in the chat." : "Speaking is off in the chat.")),
     el("div", { class: "row" }, save),
   );
   form.onsubmit = (e) => {
     e.preventDefault();
     void act(save, "Saving coach settings", async () => {
+      const works = key.value && current.id !== "modelhub" ? await checked() : "";
+      if (works === null) return;
       await app.api.request("/api/coach/settings", { method: "PUT", headers: { "content-type": "application/json" }, body: body() });
       key.value = "";
-      notify(`Coach settings saved: ${model.selectedOptions[0]?.textContent ?? model.value}.`);
+      notify(works || `Coach settings saved: ${model.selectedOptions[0]?.textContent ?? model.value}.`);
       done();
     });
   };

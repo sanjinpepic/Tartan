@@ -2,10 +2,10 @@
 import { stackBar } from "../lib/charts.ts";
 import { dateLong, dateShort, dayName, el, fmtClock, fmtDuration, icon, num } from "../lib/dom.ts";
 import { countUp, revealOnScroll } from "../lib/motion.ts";
-import { act, app, deviceMode, isNative, lastThenFresh, notify } from "../state.ts";
-import type { PlanView, PlanWeek, Takeaway, Targets, TodayView } from "../types.ts";
+import { act, app, deviceMode, hooks, isNative, lastThenFresh, notify } from "../state.ts";
+import type { PlanView, PlanWeek, ReadinessView, Takeaway, Targets, TodayView } from "../types.ts";
 import { activityRow } from "./activities.ts";
-import { vitalsStrip } from "./health.ts";
+import { lastNight, vitalsStrip } from "./health.ts";
 import { evenSplits, raceWeek, type RaceWeek } from "../../src/race-week.ts";
 import { putWorkout } from "../watch.ts";
 import { todaySessionCard } from "./plan.ts";
@@ -18,9 +18,19 @@ import { askCard, readAnxiety } from "./anxiety.ts";
 import type { AnxietyView } from "../../src/anxiety.ts";
 import { areaName, areaPicker } from "../lib/areas.ts";
 import type { PainArea } from "../../src/readiness.ts";
+import type { Milestone } from "../../src/milestones.ts";
 
 export function largeTitle(title: string, sub?: string | Node, actions?: HTMLElement): HTMLElement {
   return el("header", { class: "large-title" }, el("div", {}, el("h1", { id: "view-title", tabindex: "-1" }, title), sub ? el("p", { class: "sub" }, sub) : null), actions ?? null);
+}
+
+/** The whole card leads somewhere, as on the phones; what's in it (a link, a button, a fold) keeps its own tap. Its heading is the way in by keyboard. */
+export function tapCard<T extends HTMLElement>(card: T, open: () => unknown): T {
+  card.classList.add("taps");
+  card.addEventListener("click", (e) => {
+    if (!(e.target as Element).closest("a, button, summary, input, .day-offer")) void open();
+  });
+  return card;
 }
 
 const PAIR_HINT = "freesuunto.pairhint.off";
@@ -58,8 +68,11 @@ export async function renderToday(root: HTMLElement): Promise<void> {
   // Today's planned session leads when there is a plan; it arrives on its own and slots in.
   let plan: PlanView | null = null;
   let shown: TodayView | null = null;
-  // What the watch measured, in the readiness card: fetched once, kept across redraws.
-  const vitals = vitalsStrip();
+  // This morning's check and body signals, and what today's session could become: read once, for both cards.
+  let ready: ReadinessView | null = null;
+  const check = morningCheck((r) => showReady(r), (r) => refreshPlan(r));
+  let sessionCard: HTMLElement | null = null;
+  let readyCard: HTMLElement | null = null;
   // Shoes, once: the pairs found on Strava, or which shoes you run in (web/views/shoes.ts).
   let shoes: HTMLElement | null = null;
   // How anxious you feel before and after a run, when that's on (web/views/anxiety.ts).
@@ -67,28 +80,48 @@ export async function renderToday(root: HTMLElement): Promise<void> {
   const draw = (t: TodayView, cached: boolean) => {
     shown = t;
     const worth = t.takeaways.length ? takeawayRow(t.takeaways, "Worth knowing") : null;
-    const rw = t.targets?.race ? raceWeek(t.targets.race) : null;
-    const race = t.targets?.race ? (rw ? raceWeekCard(t.targets.race, rw) : raceCard(t.targets.race)) : null;
-    const session = plan ? todaySessionCard(plan, () => void refreshPlan()) : null;
+    // A race behind you, or without a day, is on Progress, not here.
+    const r = (t.targets?.race?.days_to_go ?? -1) >= 0 ? t.targets.race : null;
+    const rw = r ? raceWeek(r) : null;
+    const race = r ? (rw ? raceWeekCard(r, rw) : raceCard(r)) : null;
+    sessionCard = plan ? todaySessionCard(plan, ready, refreshPlan) : null;
     const planWeek = plan?.weeks.find((w) => w.when === "current");
     // One thing leads, by the moment: just back from a run, how it went; otherwise today's
     // session and how you are. The rest follows; the PC suggestion comes last of all.
-    const ready = readinessCard(t.readiness, () => void refreshPlan(), vitals);
+    readyCard = readinessCard(t.readiness, ready, check.node);
     const last = lastCard(t.last);
     const week = weekCard(t.week, t.targets, planWeek);
     const hint = pairHint();
+    const moment = milestoneCard(t.milestones ?? []);
     const ask = anxiety ? askCard(anxiety, (v) => (anxiety = v)) : null;
     const askAfter = (anxiety?.ask ?? anxiety?.said)?.when === "after";
     const order = justIn(t.last)
-      ? [last, askAfter ? ask : null, session, askAfter ? null : ask, race && rw ? race : null, ready, race && !rw ? race : null, week]
-      : [session, ask, race && rw ? race : null, ready, race && !rw ? race : null, el("div", { class: "grid-2" }, last, week)];
+      ? [last, askAfter ? ask : null, moment, sessionCard, askAfter ? null : ask, race && rw ? race : null, readyCard, race && !rw ? race : null, week]
+      : [askAfter ? ask : null, moment, sessionCard, askAfter ? null : ask, race && rw ? race : null, readyCard, race && !rw ? race : null, el("div", { class: "grid-2" }, last, week)];
     body.replaceChildren(...order.filter((x): x is HTMLElement => !!x), ...(worth ? [worth] : []), ...(shoes ? [shoes] : []), ...(hint ? [hint] : []));
     if (cached || !body.dataset.drawn) revealOnScroll(body);
     body.dataset.drawn = "1";
   };
-  const refreshPlan = async () => {
+  /** The morning's answer, new: only the two cards it's about change. */
+  const showReady = (r: ReadinessView) => {
+    ready = r;
+    check.show(r);
+    if (!shown || !body.isConnected) return;
+    const [session, card] = [plan ? todaySessionCard(plan, r, refreshPlan) : null, readinessCard(shown.readiness, r, check.node)];
+    if (session) sessionCard?.replaceWith(session);
+    readyCard?.replaceWith(card);
+    [sessionCard, readyCard] = [session, card];
+  };
+  const readReady = () => app.api.json<ReadinessView>("/api/readiness").then(showReady).catch(() => {});
+  /** The plan, read again; `r`: the readiness a change to today's session answered with (else that's read again too). */
+  const refreshPlan = async (r?: ReadinessView) => {
     plan = await app.api.json<PlanView>("/api/plan").catch(() => null);
+    if (r) {
+      ready = r;
+      check.show(r);
+    }
     if (shown && body.isConnected) draw(shown, false);
+    if (!r) void readReady();
   };
   void refreshPlan();
   void readAnxiety().then((v) => {
@@ -112,35 +145,38 @@ const SCALE = [
   { state: "rested", label: "Rested" },
 ] as const;
 
-interface ReadinessView {
-  date: string;
-  checkin: { sleep?: 1 | 2 | 3; legs?: 1 | 2 | 3; pain?: { area: string; level: 1 | 2 | 3 } } | null;
-  /** Last night as the watch measured it, minutes: then sleep isn't asked. */
-  sleep_measured: number | null;
-  readiness: { level: "ready" | "go easy" | "rest"; reasons: string[] };
-  session: { title: string; kind: string; hard: boolean; done: boolean; swapped_from?: string; swap_kind?: string } | null;
-  suggest_swap: boolean;
-}
+/** Every question answered: legs alone isn't the whole check while sleep is asked. */
+const complete = (r: ReadinessView) => !!r.checkin?.legs && (r.sleep_measured !== null || !!r.checkin.sleep);
+const why = (r: ReadinessView) => (r.readiness.reasons.length ? `${r.readiness.reasons.join(", ").replace(/^./, (c) => c.toUpperCase())}.` : "");
 
 /**
  * The morning check: how your legs feel (and how you slept, when the watch didn't measure the
  * night), then the verdict with your training load; on a bad day with a hard session planned,
- * the offer to swap it for an easy run. Answered already: just the verdict, with Change.
+ * the offer to swap it for an easy run. It asks until every question is answered, then folds to
+ * what you said, with Change. `answered`: the check's new answer; `swapped`: the plan changed too.
  */
-function morningCheck(planChanged: () => void, onVerdict: (r: ReadinessView) => void = () => {}): HTMLElement {
-  const box = el("div", { class: "morning", "aria-live": "polite" });
-  // Folded to the verdict when today's check was done before this screen opened.
-  let open: boolean | null = null;
+function morningCheck(answered: (r: ReadinessView) => void, swapped: (r: ReadinessView) => Promise<void>): { node: HTMLElement; show: (r: ReadinessView) => void } {
+  const box = el("div", { class: "morning", "aria-live": "polite", hidden: true });
+  // Change was tapped: open until Done, or a few seconds after the last answer.
+  let editing = false;
+  let fold: ReturnType<typeof setTimeout> | undefined;
   let painOpen = false;
   let painArea: string | null = null;
   const paint = (r: ReadinessView) => {
-    open ??= !r.checkin;
-    onVerdict(r);
+    box.hidden = false;
+    clearTimeout(fold);
     const measured = r.sleep_measured !== null;
     const send = (next: object, b: HTMLButtonElement) =>
       act(b, "Morning check", async () => {
         const res = await app.api.request("/api/readiness", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(next) });
-        paint((await res.json()) as ReadinessView);
+        const said = (await res.json()) as ReadinessView;
+        answered(said);
+        if (editing && complete(said) && !painOpen) {
+          fold = setTimeout(() => {
+            editing = false;
+            paint(said);
+          }, 3000);
+        }
       });
     const base = () => ({ ...(measured || !r.checkin?.sleep ? {} : { sleep: r.checkin.sleep }), ...(r.checkin?.legs ? { legs: r.checkin.legs } : {}), ...(r.checkin?.pain ? { pain: r.checkin.pain } : {}) });
     const row = (label: string, key: "sleep" | "legs", words: [string, string, string]) =>
@@ -151,21 +187,16 @@ function morningCheck(planChanged: () => void, onVerdict: (r: ReadinessView) => 
         ...words.map((w, i) => {
           const v = (i + 1) as 1 | 2 | 3;
           const b = el("button", { type: "button", role: "radio", class: "chip action answer", "aria-checked": String(r.checkin?.[key] === v) }, w);
-          b.onclick = () =>
-            act(b, "Morning check", async () => {
-              const next = { ...base(), [key]: v };
-              const res = await app.api.request("/api/readiness", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(next) });
-              paint((await res.json()) as ReadinessView);
-            });
+          b.onclick = () => void send({ ...base(), [key]: v }, b);
           return b;
         }),
       );
-    const verdict = r.checkin
+    const verdict = complete(r)
       ? el(
           "p",
           { class: `morning-verdict level-${r.readiness.level.replace(" ", "-")}` },
           el("b", {}, r.readiness.level === "ready" ? "Ready for today." : r.readiness.level === "rest" ? "Rest or go very easy today." : "Go easy today."),
-          r.readiness.reasons.length ? ` ${r.readiness.reasons.join(", ").replace(/^./, (c) => c.toUpperCase())}.` : "",
+          ` ${why(r)}`,
         )
       : null;
     const s = r.session;
@@ -175,8 +206,7 @@ function morningCheck(planChanged: () => void, onVerdict: (r: ReadinessView) => 
       undo.onclick = () =>
         act(undo, "Swap", async () => {
           const res = await app.api.request("/api/plan/swap", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ date: r.date, kind: s.swap_kind, undo: true }) });
-          paint((await res.json()) as ReadinessView);
-          planChanged();
+          await swapped((await res.json()) as ReadinessView);
         });
       action = el("p", { class: "sub" }, `${s.swapped_from} is swapped for an easy run today. `, undo);
     } else if (r.suggest_swap && s) {
@@ -186,16 +216,15 @@ function morningCheck(planChanged: () => void, onVerdict: (r: ReadinessView) => 
           const res = await app.api.request("/api/plan/swap", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ date: r.date, kind: s.kind, reason: r.readiness.reasons.join(", ") || "a hard day" }) });
           const next = (await res.json()) as ReadinessView & { error?: string };
           if (!res.ok) throw new Error(next.error ?? `HTTP ${res.status}`);
-          paint(next);
-          planChanged();
+          await swapped(next);
         });
       action = el("div", { class: "row" }, swap);
     }
-    if (!open && r.checkin) {
+    if (complete(r) && !editing && !painOpen) {
       // Folded: the verdict is the card's headline now; here, just what you said, to change.
       const change = el("button", { type: "button", class: "text-btn morning-change" }, "Change");
       change.onclick = () => {
-        open = true;
+        editing = true;
         paint(r);
       };
       const said = r.readiness.reasons.length ? r.readiness.reasons.join(", ") : "all good";
@@ -236,17 +265,25 @@ function morningCheck(planChanged: () => void, onVerdict: (r: ReadinessView) => 
       };
       painPart = el("div", { class: "pain" }, link);
     }
+    const done = editing && complete(r) && !painOpen ? el("button", { type: "button", class: "btn tonal small morning-done" }, "Done") : null;
+    if (done)
+      done.onclick = () => {
+        editing = false;
+        paint(r);
+      };
+    const night = lastNight(r.signals);
     box.replaceChildren(
-      el("h3", {}, measured ? "How do your legs feel?" : "Morning check"),
+      el("h3", {}, measured ? "How do your legs feel this morning?" : "How do you feel this morning?"),
+      ...(night ? [night] : []),
       ...(measured ? [] : [row("Sleep", "sleep", ["Badly", "OK", "Well"])]),
       row("Legs", "legs", ["Heavy", "Normal", "Fresh"]),
       painPart,
       ...(verdict ? [verdict] : []),
       ...(action ? [action] : []),
+      ...(done ? [done] : []),
     );
   };
-  void app.api.json<ReadinessView>("/api/readiness").then(paint).catch(() => box.remove());
-  return box;
+  return { node: box, show: paint };
 }
 
 /** The way to the Body page (not a tab): from readiness here, and from Progress. */
@@ -254,7 +291,8 @@ export function bodyLink(line: string): HTMLElement {
   return el("a", { class: "body-link", href: "#you" }, el("span", { class: "row-ic", "aria-hidden": "true" }, icon("body", "ic sm")), el("span", {}, el("b", {}, "Your body"), el("small", {}, line)), icon("chevron", "ic sm chev"));
 }
 
-function readinessCard(r: TodayView["readiness"], planChanged: () => void = () => {}, vitals: HTMLElement | null = null): HTMLElement {
+/** `now`: this morning's check and signals, once read; `check`: the morning check, kept across redraws. */
+function readinessCard(r: TodayView["readiness"], now: ReadinessView | null, check: HTMLElement): HTMLElement {
   const signed = (n: number) => `${n > 0 ? "+" : ""}${num(n)}`;
   const explain = el(
     "details",
@@ -271,19 +309,17 @@ function readinessCard(r: TodayView["readiness"], planChanged: () => void = () =
       el("dd", {}, "Fitness minus fatigue. Below −10 you're carrying tiredness from training, which is normal while building. Above +5 you're fresh. Below −30, rest."),
     ),
   );
-  // One verdict per card: once the morning check says go easy or rest, that's the advice.
-  const advice = el("p", { class: "readiness-advice", "aria-live": "polite" }, r.advice);
-  const verdictFrom = (c: ReadinessView) => {
-    const lvl = c.checkin ? c.readiness.level : "ready";
-    if (lvl === "ready") return void (advice.textContent = r.advice);
-    const why = c.readiness.reasons.length ? ` ${c.readiness.reasons.join(", ").replace(/^./, (x) => x.toUpperCase())}.` : "";
-    advice.textContent = `${lvl === "rest" ? "Rest or go very easy today." : "Go easy today."}${why}`;
-  };
+  // One verdict per card: once the morning check says go easy or rest, that's the headline and the
+  // advice, and what the training load made of it goes.
+  const level = now && complete(now) ? now.readiness.level : "ready";
+  const easy = level !== "ready";
+  const title = level === "rest" ? "Rest or go very easy" : easy ? "Go easy today" : r.title;
+  const advice = easy ? why(now!) || (level === "rest" ? "Your morning check says rest, and it's usually right." : "Your morning check says hold back today.") : r.advice;
   return el(
     "section",
-    { class: `card readiness state-${r.state}`, "aria-label": "Readiness", "data-reveal": "" },
-    el("h2", { class: "readiness-title" }, r.title),
-    advice,
+    { class: `card readiness${easy ? "" : ` state-${r.state}`}`, "aria-label": "Readiness", "data-reveal": "" },
+    el("h2", { class: "readiness-title" }, title),
+    el("p", { class: "readiness-advice", "aria-live": "polite" }, advice),
     r.state === "new"
       ? null
       : el(
@@ -291,12 +327,43 @@ function readinessCard(r: TodayView["readiness"], planChanged: () => void = () =
           { class: "scale", "aria-label": `On a scale from tired to rested: ${r.title}` },
           ...SCALE.map((x) => el("li", { "aria-current": x.state === r.state ? "true" : undefined }, x.label)),
         ),
-    el("p", { class: "sub" }, r.why),
-    vitals,
-    morningCheck(planChanged, verdictFrom),
+    easy ? null : el("p", { class: "sub" }, r.why),
+    now ? vitalsStrip(now.signals, now.usual) : null,
+    check,
     r.state === "new" ? null : explain,
     bodyLink("Muscles, sleep and vitals"),
   );
+}
+
+// ------------------------------------------------------------------ a new milestone
+
+/** Put away while the app is open (the engine keeps it for good). */
+const putAway = new Set<string>();
+const MOMENT_IC: Partial<Record<Milestone["kind"], string>> = { race: "flag", longest: "route", first: "route", week: "trends", month: "trends", steady: "check", swim: "swim", ride: "ride" };
+
+/** A new milestone (src/milestones.ts), quietly, the most notable first: what, the coach's line, and the workout that earned it. Null: none. */
+function milestoneCard(list: Milestone[]): HTMLElement | null {
+  // Putting one away puts away its workout's others too.
+  const m = list.find((x) => !putAway.has(x.id) && !(x.activity && putAway.has(x.activity)));
+  if (!m) return null;
+  const close = el("button", { type: "button", class: "icon-btn", "aria-label": "Dismiss" }, icon("close", "ic sm"));
+  const open = () => hooks.openActivity(m.activity!, card);
+  const card = el(
+    "section",
+    { class: "card milestone", "aria-label": "Milestone", "data-reveal": "" },
+    el("span", { class: "milestone-ic", "aria-hidden": "true" }, icon(MOMENT_IC[m.kind] ?? "spark")),
+    el("div", {}, el("h2", {}, m.activity ? el("button", { type: "button", class: "card-open", onclick: open }, m.title) : m.title), el("p", {}, m.note)),
+    close,
+  );
+  close.onclick = () => {
+    putAway.add(m.id);
+    if (m.activity) putAway.add(m.activity);
+    void app.api.request("/api/milestones/seen", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: m.id }) }).catch(() => {});
+    const next = milestoneCard(list);
+    if (next) card.replaceWith(next);
+    else card.remove();
+  };
+  return m.activity ? tapCard(card, open) : card;
 }
 
 // ------------------------------------------------------------------ race countdown (the prediction itself is on Progress)
@@ -424,10 +491,10 @@ function justIn(last: TodayView["last"]): boolean {
 }
 
 function lastCard(last: TodayView["last"]): HTMLElement {
-  const card = el("section", { class: "card list-card last", "data-reveal": "" }, el("div", { class: "card-head" }, el("h2", {}, "Last workout"), el("a", { href: "#activities", class: "text-btn" }, "All activities")));
+  const card = el("section", { class: "card list-card last", "data-reveal": "" }, el("div", { class: "card-head" }, el("h2", {}, "Last workout"), last ? el("a", { href: "#activities", class: "text-btn" }, "All activities") : null));
   if (!last) {
-    card.append(el("p", { class: "empty" }, "No workouts yet. Connect Strava or your watch in Settings."));
-    return card;
+    card.append(el("p", { class: "empty" }, "No workouts yet. Connect Strava or your watch in ", el("a", { href: "#settings/sources" }, "Settings"), "."));
+    return tapCard(card, () => (location.hash = "#settings/sources"));
   }
   card.append(el("ul", { class: "rows" }, el("li", {}, activityRow(last.activity))));
   // Just in (a run in the last day and a half): how it went, records, last time, next time.
@@ -464,6 +531,9 @@ function lastCard(last: TodayView["last"]): HTMLElement {
 
 // ------------------------------------------------------------------ this week
 
+/** A distance to aim for: one decimal, none when it's whole. */
+const one = (km: number) => num(km, Math.round(km * 10) % 10 ? 1 : 0);
+
 function weekCard(w: TodayView["week"], targets?: Targets, plan?: PlanWeek): HTMLElement {
   const hero = el("span", { class: "hero-figure" }, "0");
   const max = Math.max(1, ...w.days.map((d) => d.km));
@@ -475,25 +545,30 @@ function weekCard(w: TodayView["week"], targets?: Targets, plan?: PlanWeek): HTM
   const targetKm = planKm || tw?.target_km || 0;
   const goalKm = targetKm || w.usual_km;
   const share = goalKm > 0 ? Math.min(1, w.km / goalKm) : 0;
-  const bar = el("div", { class: `progress-track${targetKm && w.km >= targetKm ? " done" : ""}`, role: "img", "aria-label": `${num(w.km, 1)} of ${num(goalKm, 1)} km` }, el("span", { style: `width:${Math.round(share * 100)}%` }));
-  const toGo = targetKm
-    ? w.km >= targetKm
-      ? el("p", { class: "target-note done" }, icon("check", "ic sm"), planKm ? "This week's plan distance reached" : "Weekly target reached")
-      : el("p", { class: "target-note" }, `${num(targetKm - w.km, 1)} km to go`, !planKm && tw ? (tw.days_left > 0 ? ` · about ${num(tw.km_per_day_needed, 1)} km a day` : " today") : "")
-    : el("p", { class: "target-note" }, el("a", { href: "#settings/training", class: "text-btn" }, "Set a weekly target"));
+  const reached = goalKm > 0 && w.km >= goalKm;
+  const bar = el("div", { class: `progress-track${reached ? " done" : ""}`, role: "img", "aria-label": `${num(w.km, 1)} of ${num(goalKm, 1)} km` }, el("span", { style: `width:${Math.round(share * 100)}%` }));
+  const toGo =
+    goalKm > 0
+      ? reached
+        ? el("p", { class: "target-note done" }, icon("check", "ic sm"), "Reached")
+        : el("p", { class: "target-note" }, `${num(goalKm - w.km, 1)} km to go`, !planKm && tw?.target_km ? (tw.days_left > 0 ? ` · about ${num(tw.km_per_day_needed, 1)} km a day` : " today") : "")
+      : null;
+  const setTarget = targetKm ? null : el("p", { class: "target-note" }, el("a", { href: "#settings/training", class: "text-btn" }, "Set a weekly target"));
   const planLine = plan?.planned.sessions
     ? el("p", { class: "target-note" }, el("a", { href: "#coach", class: "text-btn" }, `Plan: ${plan.done.sessions} of ${plan.planned.sessions} sessions done`))
     : null;
   const lr = targets?.long_run;
   const longLine = lr ? el("p", { class: "target-note" }, `Long run: ${num(lr.longest_km, 1)} of ${num(lr.target_km, 1)} km in the last 2 weeks`) : null;
   queueMicrotask(() => countUp(hero, w.km, (v) => num(v, 1)));
-  return el(
+  // Opens Progress on this week, as on the phones.
+  const card = el(
     "section",
     { class: "card week", "data-reveal": "" },
-    el("h2", {}, "This week"),
-    el("div", { class: "hero" }, hero, el("span", { class: "hero-unit" }, "km"), planKm ? el("span", { class: "delta" }, `plan ${num(planKm, 0)} km`) : tw?.target_km ? el("span", { class: "delta" }, `target ${num(tw.target_km, 0)} km`) : w.usual_km > 0 ? el("span", { class: "delta" }, `usual week ${num(w.usual_km, 0)} km`) : null),
+    el("h2", {}, el("a", { class: "card-open", href: "#trends/week" }, "This week")),
+    el("div", { class: "hero" }, hero, el("span", { class: "hero-unit" }, "km"), planKm ? el("span", { class: "delta" }, `plan ${one(planKm)} km`) : tw?.target_km ? el("span", { class: "delta" }, `target ${one(tw.target_km)} km`) : w.usual_km > 0 ? el("span", { class: "delta" }, `usual week ${one(w.usual_km)} km`) : null),
     goalKm > 0 ? bar : null,
     toGo,
+    setTarget,
     planLine,
     longLine,
     el(
@@ -516,6 +591,7 @@ function weekCard(w: TodayView["week"], targets?: Targets, plan?: PlanWeek): HTM
       el("div", {}, el("dt", {}, "Workouts"), el("dd", {}, `${w.workouts}${tw?.target_workouts ? ` of ${num(tw.target_workouts, 0)}` : w.usual_workouts ? ` of ~${num(w.usual_workouts, 0)}` : ""}`)),
     ),
   );
+  return tapCard(card, () => (location.hash = "#trends/week"));
 }
 
 // ------------------------------------------------------------------ takeaways

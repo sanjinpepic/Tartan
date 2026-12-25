@@ -198,7 +198,7 @@ export function planWatchCard(): HTMLElement {
     const note = (t: string) => el("p", { class: "sub" }, t);
     const here: HTMLElement[] = [];
     if (dest === "intervals") {
-      if (!s?.intervals.connected) here.push(note("intervals.icu isn't connected. Connect it in Tartan on your phone, under Settings → Sources."));
+      if (!s?.intervals.connected) here.push(note("intervals.icu isn't connected. Connect it in Tartan on your phone, under Settings → More → More tools → intervals.icu."));
       else {
         if (s.intervals.on) here.push(note("Kept up to date on intervals.icu."));
         here.push(el("div", { class: "row" }, btn("Send", "intervals"), s.intervals.on ? btn("Stop", "intervalsOff", "btn text small") : null));

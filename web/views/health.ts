@@ -1,10 +1,10 @@
 /**
  * What the watch measured while you wore it (src/health.ts): resting heart rate against your usual,
- * last night's rest, blood oxygen, steps, and today's heart rate. On the You page in full, and as a
- * strip in Today's readiness card that leads there.
+ * last night's rest, blood oxygen, steps, and today's heart rate, in full on the You page. And this
+ * morning's body signals (src/signals.ts) as a strip in Today's readiness card that leads there.
  */
 import { el, fmtDuration, icon, num } from "../lib/dom.ts";
-import { app } from "../state.ts";
+import type { ReadinessView } from "../types.ts";
 
 interface HealthDay {
   date: string;
@@ -131,34 +131,53 @@ export function bodyNodes(h: HealthView): Node[] {
   ];
 }
 
+/** Who measured it, in words (src/signals.ts `from`). */
+const SOURCE: Record<string, string> = { garmin: "your Garmin", suunto: "your Suunto", health_connect: "Health Connect", apple_health: "Apple Health", sample: "the sample data", told: "what you said" };
+type Signals = NonNullable<ReadinessView["signals"]>;
+
 /**
- * In the readiness card: this morning's body in one line (resting heart rate against the usual,
- * last night, blood oxygen); a tap opens Body. Hidden until the watch has given any.
+ * In the readiness card: this morning's body from the body signals (whichever watch or app
+ * measured it), as on the phones: resting heart rate against your usual, last night, energy, HRV,
+ * the night's oxygen. Three at most, only what was measured, and who measured it; a tap opens
+ * Body. Null when nothing was.
  */
-export function vitalsStrip(): HTMLElement {
-  const strip = el("button", { type: "button", class: "vitals", hidden: true });
-  void app.api
-    .json<HealthView>("/api/health")
-    .then((h) => {
-      if (!h.days.length && !h.latest) return;
-      const today = isoDay(new Date());
-      const day = h.days.find((d) => d.date === today);
-      const rest = h.days.find((d) => d.resting_hr !== null);
-      const diff = rest && h.resting_baseline !== null ? rest.resting_hr! - h.resting_baseline : null;
-      const sleepMin = day?.sleep?.minutes.asleep ?? day?.night?.minutes ?? null;
-      const ox = h.days.flatMap((d) => [...d.spo2].reverse())[0] ?? null;
-      const item = (cls: string, ic: string, value: string, label: string, tone = "") => el("span", { class: `vital ${cls}${tone ? ` ${tone}` : ""}` }, icon(ic, "ic sm"), el("b", {}, value), el("small", {}, label));
-      strip.replaceChildren(
-        item("rest", "heart", rest ? String(rest.resting_hr) : "–", diff !== null && Math.abs(diff) >= 3 ? `${diff > 0 ? "+" : "−"}${Math.abs(diff)} resting` : "resting", diff !== null && diff >= 7 ? "warn" : ""),
-        item("sleep", "moon", sleepMin !== null ? fmtDuration(sleepMin) : "–", "last night"),
-        item("oxygen", "drop", ox ? `${num(ox.pct)}%` : "–", "oxygen"),
-        icon("chevron", "ic sm chev"),
-      );
-      strip.setAttribute("aria-label", `Body: resting heart rate ${rest?.resting_hr ?? "unknown"}, last night ${sleepMin !== null ? fmtDuration(sleepMin) : "unknown"}, blood oxygen ${ox ? `${num(ox.pct)}%` : "unknown"}. Open Body for more.`);
-      // Everything about your body is on the Body page.
-      strip.onclick = () => (location.hash = "#you");
-      strip.hidden = false;
-    })
-    .catch(() => {});
+export function vitalsStrip(d: Signals | null, usual: ReadinessView["usual"]): HTMLElement | null {
+  if (!d) return null;
+  const off = (now?: number, base?: number | null) => (now !== undefined && base ? Math.round(now) - Math.round(base) : 0);
+  const [rest, energy] = [off(d.resting_hr, usual?.resting_hr), off(d.energy, usual?.energy)];
+  const item = (ic: string, value: string, label: string, warn = false) => ({ label: `${value} ${label}`, node: el("span", { class: `vital${warn ? " warn" : ""}` }, icon(ic, "ic sm"), el("b", {}, value), el("small", {}, label)) });
+  const items = [
+    d.resting_hr !== undefined ? item("heart", num(d.resting_hr), Math.abs(rest) >= 3 ? `${rest > 0 ? "+" : "−"}${Math.abs(rest)} resting` : "resting", rest >= 7) : null,
+    d.sleep_min !== undefined ? item("moon", fmtDuration(d.sleep_min), "last night") : null,
+    d.energy !== undefined ? item("bolt", num(d.energy), energy <= -20 ? "low energy" : "energy", energy <= -20) : null,
+    d.hrv_ms !== undefined ? item("spark", num(d.hrv_ms), "HRV, ms") : null,
+    d.spo2_max !== undefined ? item("drop", `${num(d.spo2_max)}%`, "oxygen") : null,
+  ].filter((x) => x !== null).slice(0, 3);
+  if (!items.length) return null;
+  const from = SOURCE[d.from.sleep_min ?? d.from.resting_hr ?? d.from.energy ?? d.from.hrv_ms ?? ""];
+  const strip = el(
+    "button",
+    { type: "button", class: "vitals", style: `--n:${items.length}`, "aria-label": `${items.map((x) => x.label).join(", ")}. Open Your body` },
+    ...items.map((x) => x.node),
+    icon("chevron", "ic sm chev"),
+    from ? el("small", { class: "vitals-from" }, `From ${from}`) : null,
+  );
+  // Everything about your body is on the Body page.
+  strip.onclick = () => (location.hash = "#you");
   return strip;
+}
+
+/** Last night as it was measured, while the morning check asks about your legs only. Null when it wasn't. */
+export function lastNight(d: Signals | null): HTMLElement | null {
+  if (d?.sleep_min === undefined) return null;
+  const staged = (d.deep_min ?? 0) + (d.rem_min ?? 0) > 0;
+  const from = SOURCE[d.from.sleep_min ?? ""];
+  const under = [staged && d.deep_min ? `deep ${fmtDuration(d.deep_min)}` : "", staged && d.awake_min ? `awake ${fmtDuration(d.awake_min)}` : "", from ? `from ${from}` : ""].filter(Boolean).join(" · ");
+  return el(
+    "div",
+    { class: "last-night" },
+    icon("moon", "ic sm"),
+    el("p", {}, el("b", {}, fmtDuration(d.sleep_min)), " asleep last night", d.sleep_score !== undefined ? ` · score ${num(d.sleep_score)}` : ""),
+    under ? el("small", {}, under.replace(/^./, (c) => c.toUpperCase())) : null,
+  );
 }

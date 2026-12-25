@@ -6,7 +6,7 @@
  */
 import { ART, checkDesign, COLOUR_PARTS, face, newFaceId, PRESETS, surprise, TARTAN_TRACK_DESIGN, type FaceDesign } from "../../src/watchface/tartan-face.ts";
 import type { FaceSummary, SavedFace } from "../../src/faces.ts";
-import { el, icon } from "../lib/dom.ts";
+import { el, icon, twoTaps } from "../lib/dom.ts";
 import { saveBytes } from "../lib/files.ts";
 import { success, tick } from "../lib/haptics.ts";
 import { act, app, notify } from "../state.ts";
@@ -16,25 +16,10 @@ import { installed, installFace, setInstalled, unmarkInstalled } from "../lib/fa
 export { installed, setInstalled, unmarkInstalled };
 
 /** A button that asks for a second tap before `run`. */
-function twoTap(label: string, again: string, run: (b: HTMLButtonElement) => void, cls = "btn text danger"): HTMLButtonElement {
+const twoTap = (label: string, again: string, run: (b: HTMLButtonElement) => void, cls = "btn text danger"): HTMLButtonElement => {
   const b = el("button", { type: "button", class: cls }, label);
-  let armed = 0;
-  b.onclick = () => {
-    if (!armed) {
-      b.textContent = again;
-      armed = window.setTimeout(() => {
-        armed = 0;
-        b.textContent = label;
-      }, 4000);
-      return;
-    }
-    clearTimeout(armed);
-    armed = 0;
-    b.textContent = label;
-    run(b);
-  };
-  return b;
-}
+  return twoTaps(b, again, () => run(b));
+};
 
 const preview = (d: FaceDesign | FaceSummary, size: number, data = true) => {
   const box = el("div", { class: "face-thumb", style: `--s:${size}px`, role: "img", "aria-label": `${d.name} at 10:09` });
@@ -168,7 +153,8 @@ export async function renderFaceEditor(root: HTMLElement): Promise<void> {
     saved = true;
   } else if (arg === "copy") d = { ...structuredClone(TARTAN_TRACK_DESIGN), id: newFaceId(), name: "My Tartan Track" };
   else d = { ...structuredClone(PRESETS[0]!), id: newFaceId(), name: "My face" };
-  let dirty = !saved;
+  /** Changed since it was opened or saved: a new design nobody touched is nothing to lose. */
+  let dirty = false;
 
   // ---- the preview, pinned under the top bar, ticking while the builder is open
   const screen = el("div", { class: "fb-screen" });
@@ -225,12 +211,12 @@ export async function renderFaceEditor(root: HTMLElement): Promise<void> {
   // ---- the controls follow the design (redrawn when a preset or a surprise replaces it)
   const controls = el("div", { class: "fb-controls" });
   const choices = <T extends string>(label: string, options: Array<[T, string]>, get: () => T, set: (v: T) => void, after?: () => void) => {
-    const group = el("div", { class: "choices", role: "radiogroup", "aria-label": label });
+    const group = el("div", { class: "fb-choices", role: "radiogroup", "aria-label": label });
     for (const [v, text] of options) {
-      const b = el("button", { type: "button", class: "choice", role: "radio", "aria-checked": String(get() === v) }, text);
+      const b = el("button", { type: "button", class: "fb-choice", role: "radio", "aria-checked": String(get() === v) }, text);
       b.onclick = () => {
         set(v);
-        group.querySelectorAll(".choice").forEach((x) => x.setAttribute("aria-checked", String(x === b)));
+        group.querySelectorAll(".fb-choice").forEach((x) => x.setAttribute("aria-checked", String(x === b)));
         after?.();
         changed();
       };
@@ -404,7 +390,7 @@ export async function renderFaceEditor(root: HTMLElement): Promise<void> {
         "The watch draws its own data over the face, in the face's accent colour (the first seconds colour): the compass, the battery, the day, and two spots you fill on the watch. The circle at lower left takes one of 12 kinds of data (heart rate to start with); the big circle on the right one of 5 (steps to start with).",
       ),
       toggle("Show the watch's data in the preview", () => showData, (v) => (showData = v)),
-      el("p", { class: "footnote" }, "To pick what goes in the two spots from Tartan, and to put data elsewhere on the dial (weather, sleep, pace), Tartan needs to write its own face layout. That comes next."),
+      el("p", { class: "footnote" }, "To pick what goes in the two spots from Tartan, and to put data elsewhere on the dial (weather, sleep, pace), Tartan needs to write its own face layout."),
     );
     controls.replaceChildren(bgCard, trackCard, numbersCard, handsCard, colourCard, dataCard);
   };
@@ -420,6 +406,7 @@ export async function renderFaceEditor(root: HTMLElement): Promise<void> {
     d = { ...f };
     saved = true;
     dirty = false;
+    offWatch.hidden = remove.hidden = false;
     if (location.hash !== `#face/${f.id}`) history.replaceState(null, "", `#face/${f.id}`);
     return f;
   };
@@ -453,7 +440,6 @@ export async function renderFaceEditor(root: HTMLElement): Promise<void> {
   const remove = el("button", { type: "button", class: "btn text danger" }, "Delete face");
   let armed = 0;
   remove.onclick = () => {
-    if (!saved) return void (location.hash = "#settings");
     if (!armed) {
       remove.textContent = "Tap again to delete";
       armed = window.setTimeout(() => {
@@ -466,8 +452,21 @@ export async function renderFaceEditor(root: HTMLElement): Promise<void> {
     void act(remove, "Delete", async () => {
       await app.api.request(`/api/faces/${d.id}`, { method: "DELETE" });
       notify(`Deleted ${d.name} from Tartan. If it's on your watch, Settings → More → Advanced → Watch face builder → Check the watch takes it off.`);
+      dirty = false;
       location.hash = "#settings";
     });
+  };
+
+  // Neither means anything before the first save.
+  offWatch.hidden = remove.hidden = !saved;
+  // Leaving with changes: one tap more, as with a route.
+  const back = el("a", { class: "btn text", href: "#settings/more" }, "Back to Settings");
+  back.onclick = (e) => {
+    if (!dirty || back.dataset.armed) return;
+    e.preventDefault();
+    back.dataset.armed = "1";
+    notify("This face has changes that aren't saved. Tap back again to leave it.");
+    setTimeout(() => delete back.dataset.armed, 4000);
   };
 
   root.replaceChildren(
@@ -475,18 +474,18 @@ export async function renderFaceEditor(root: HTMLElement): Promise<void> {
     stage,
     el("section", { class: "card fb-card" }, el("label", { class: "field" }, el("span", {}, "Name"), name), el("div", { class: "row spread" }, el("span", { class: "fb-label" }, "Start from a design"), shuffle), gallery),
     controls,
-    el("section", { class: "card fb-card" }, el("div", { class: "row" }, save, send, zip), status, el("div", { class: "row" }, el("a", { class: "btn text", href: "#settings" }, "Back to Settings"), saved ? offWatch : null, saved ? remove : null)),
+    el("section", { class: "card fb-card" }, el("div", { class: "row" }, save, send, zip), status, watch.canBluetooth() ? null : el("p", { class: "footnote" }, "Installing needs Bluetooth: use Chrome or Edge on a computer, or Tartan on your phone."), el("div", { class: "row" }, back, offWatch, remove)),
   );
   drawControls();
   paint();
   raf = requestAnimationFrame(loop);
-  // Leaving with changes: a reminder, once.
+  // Left some other way (the rail, the browser's Back) with changes: said, once.
   const onHash = () =>
     setTimeout(() => {
       if (screen.isConnected) return;
       cancelAnimationFrame(raf);
       window.removeEventListener("hashchange", onHash);
-      if (dirty && saved) notify("The face builder had unsaved changes.");
+      if (dirty && !back.dataset.armed) notify("The face builder had unsaved changes.");
     }, 500);
   window.addEventListener("hashchange", onHash);
 }

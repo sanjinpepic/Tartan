@@ -1,10 +1,11 @@
 /** One workout as a sheet: route, numbers, linked pace / heart rate / elevation, zones, splits, provenance. */
-import { legend, lineChart, routeMap, stackBar, tableTwin, type ChartHandle } from "../lib/charts.ts";
-import { dateLong, el, fmtClock, fmtDuration, hhmm, icon, meta, num, sportIcon } from "../lib/dom.ts";
+import { legend, lineChart, routeMap, stackBar, tableTwin, type ChartHandle, type RoutePin } from "../lib/charts.ts";
+import { dateLong, el, fmtClock, fmtDuration, hhmm, icon, meta, num, sportIcon, sportTitle, startOf, weatherSentence, zoneTime } from "../lib/dom.ts";
 import { reduced } from "../lib/motion.ts";
-import { app, notify } from "../state.ts";
+import { act, app, hooks, notify } from "../state.ts";
 import { sourceBadges, sourceName } from "../lib/sources.ts";
 import type { ActivityView } from "../types.ts";
+import type { Milestone } from "../../src/milestones.ts";
 import { runFinish } from "./finish.ts";
 import { runShoes } from "./shoes.ts";
 import { howItWent } from "./notes.ts";
@@ -163,7 +164,8 @@ export async function openActivity(id: string, _from?: HTMLElement): Promise<voi
 
 function content(v: ActivityView): Node[] {
   const a = v.detail;
-  const d = new Date(a.start);
+  const d = startOf(a);
+  const title = a.name ?? sportTitle(a.sport);
   const closeBtn = el("button", { type: "button", class: "icon-btn", "aria-label": "Close" }, icon("close"));
   closeBtn.onclick = () => close();
   const isRun = /run|walk|hik|trail|treadmill/i.test(a.sport);
@@ -174,20 +176,35 @@ function content(v: ActivityView): Node[] {
       "header",
       { class: "sheet-head" },
       el("span", { class: "row-ic big" }, icon(sportIcon(a.sport))),
-      el("div", {}, el("h2", { id: "sheet-title" }, a.name ?? a.sport), el("p", { class: "sub" }, meta(dateLong(d), hhmm(d), a.device))),
+      el("div", {}, el("h2", { id: "sheet-title" }, title), el("p", { class: "sub" }, meta(dateLong(d), hhmm(d), a.device)), a.weather ? weatherSentence(a.weather) : null),
       closeBtn,
     ),
     el("div", { class: "chips" }, sourceBadges(a.copies.map((c) => c.source)), a.copies.length > 1 ? el("span", { class: "chip quiet" }, icon("check", "ic sm"), "Matched: one workout") : null),
   ];
   if (a.description) nodes.push(el("p", { class: "desc" }, a.description));
+  // What it earned: a new best, the longest run, a race.
+  nodes.push(milestoneLines(String(a.id)));
 
   const latlng = v.streams?.streams.latlng as Array<[number, number] | null> | undefined;
   if (latlng?.some(Boolean)) {
     const map = el("div", { class: "route-card" });
-    routeMap(map, latlng, `Route of ${a.name ?? a.sport}`);
+    const pins = (v.moments ?? []).flatMap((m, i): RoutePin[] => (m.at ? [{ n: i + 1, at: m.at, good: m.kind === "good" }] : []));
+    routeMap(map, latlng, `Route of ${title}`, pins);
     nodes.push(map);
-    streetMap(map, latlng);
+    streetMap(map, latlng, pins);
   }
+  // Under the map, what the run's moments say (src/run-moments.ts), each with its number on it.
+  if (v.moments?.length)
+    nodes.push(
+      el(
+        "ol",
+        { class: "moments" },
+        ...v.moments.map((m, i) => {
+          const good = m.kind === "good";
+          return el("li", {}, el("span", { class: `moment-n${good ? " good" : ""}`, "aria-hidden": "true" }, String(i + 1)), el("span", {}, el("span", { class: "sr" }, `Moment ${i + 1}, ${good ? "done well" : "to work on"}: `), m.text));
+        }),
+      ),
+    );
 
   const stat = (k: string, val: string, unit = "") => el("div", { class: "stat" }, el("dt", {}, k), el("dd", {}, val, unit ? el("small", {}, ` ${unit}`) : ""));
   nodes.push(
@@ -240,7 +257,7 @@ function content(v: ActivityView): Node[] {
     }
     if (alt?.some((n) => n !== null)) {
       const node = el("div", { class: "chart" });
-      charts.push({ title: "Elevation", el: node, make: (hover) => lineChart(node, { x, xFormat: fmtKm, yFormat: (y) => `${Math.round(y)} m`, height: 120, ariaLabel: "Elevation over distance", series: [{ name: "m", color: "var(--s-context)", values: smooth(alt, 2), area: true }], onHover: hover }) });
+      charts.push({ title: "Elevation", el: node, make: (hover) => lineChart(node, { x, xFormat: fmtKm, yFormat: (y) => `${Math.round(y)} m`, minSpan: 20, height: 120, ariaLabel: "Elevation over distance", series: [{ name: "m", color: "var(--s-context)", values: smooth(alt, 2), area: true }], onHover: hover }) });
     }
     if (charts.length) {
       nodes.push(el("section", { class: "card flat" }, el("h3", {}, "Along the way"), ...charts.flatMap((c) => [el("h4", { class: "mini-title" }, c.title), c.el])));
@@ -254,15 +271,15 @@ function content(v: ActivityView): Node[] {
   if (v.zones?.some((z) => z.seconds)) {
     const zbar = el("div", { class: "zones" });
     const segs = v.zones.map((z, i) => ({ name: `Z${z.zone} ${z.name} (${z.bpm[0]}–${z.bpm[1]} bpm)`, value: z.seconds, color: ZONE_COLORS[i]! }));
-    stackBar(zbar, segs, (s) => fmtDuration(s / 60) || "<1 min");
+    stackBar(zbar, segs, zoneTime);
     nodes.push(
       el(
         "section",
         { class: "card flat" },
         el("h3", {}, "Heart-rate zones"),
         zbar,
-        legend(v.zones.map((z, i) => ({ name: `Z${z.zone} ${fmtDuration(z.seconds / 60) || "0 min"}`, color: ZONE_COLORS[i]!, shape: "rect" as const }))),
-        tableTwin(["Zone", "Heart rate", "Time"], v.zones.map((z) => [`Z${z.zone} ${z.name}`, `${z.bpm[0]}–${z.bpm[1]} bpm`, fmtDuration(z.seconds / 60) || "0 min"])),
+        legend(v.zones.map((z, i) => ({ name: `Z${z.zone} ${zoneTime(z.seconds)}`, color: ZONE_COLORS[i]!, shape: "rect" as const }))),
+        tableTwin(["Zone", "Heart rate", "Time"], v.zones.map((z) => [`Z${z.zone} ${z.name}`, `${z.bpm[0]}–${z.bpm[1]} bpm`, zoneTime(z.seconds)])),
         el(
           "p",
           { class: "footnote" },
@@ -306,7 +323,39 @@ function content(v: ActivityView): Node[] {
   }
 
   nodes.push(sourcesCard(v, isRun));
+  // Told to the coach, with no recording: it can be taken back here. A recorded one can't.
+  if (a.copies.length && a.copies.every((c) => c.source === "logged")) nodes.push(removeButton(String(a.id)));
   return nodes;
+}
+
+function removeButton(id: string): HTMLElement {
+  const b = el("button", { type: "button", class: "btn text" }, "Remove");
+  b.onclick = () =>
+    act(b, "Remove", async () => {
+      if (!confirm("Remove this workout? It was told to the coach, with no recording. It goes from your activities and your training load.")) return;
+      const res = await app.api.request(`/api/logged/${encodeURIComponent(id)}`, { method: "DELETE" });
+      if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? String(res.status));
+      await close();
+      notify("Workout removed.");
+      hooks.refresh();
+    });
+  return el("div", { class: "row" }, b);
+}
+
+/** The glyph for a kind of milestone, as the phones have it. */
+const MILESTONE_ICON: Record<string, string> = { best: "spark", race: "flag", longest: "route", first: "route", week: "trends", month: "trends", steady: "check", swim: "swim", ride: "ride" };
+
+/** The milestones this workout earned (src/milestones.ts), a line each; hidden when it earned none. */
+function milestoneLines(id: string): HTMLElement {
+  const box = el("ul", { class: "milestones", hidden: true });
+  void app.api
+    .json<{ milestones: Milestone[] }>(`/api/milestones?activity=${encodeURIComponent(id)}`)
+    .then(({ milestones }) => {
+      box.append(...milestones.map((m) => el("li", {}, icon(MILESTONE_ICON[m.kind] ?? "spark", "ic sm"), el("span", {}, el("b", {}, m.title), el("span", {}, m.note)))));
+      box.hidden = !milestones.length;
+    })
+    .catch(() => {});
+  return box;
 }
 
 /**
@@ -329,7 +378,7 @@ function sourcesCard(v: ActivityView, isRun: boolean): HTMLElement {
       ),
     );
   } else {
-    card.append(el("p", { class: "match" }, sourceBadges([copies[0]?.source ?? ""]), copies[0]?.source === "watch" ? "Read straight from the watch." : `Only on ${sourceName(copies[0]?.source ?? "")} so far.`));
+    card.append(el("p", { class: "match" }, sourceBadges([copies[0]?.source ?? ""]), ONLY[copies[0]?.source ?? ""] ?? `Only on ${sourceName(copies[0]?.source ?? "")} so far.`));
   }
   const pace = (mps?: number) => (mps ? (isRun ? `${fmtClock(1000 / mps)} /km` : `${num(mps * 3.6, 1)} km/h`) : undefined);
   type Copy = (typeof copies)[number];
@@ -376,6 +425,9 @@ function sourcesCard(v: ActivityView, isRun: boolean): HTMLElement {
   return card;
 }
 
+/** The one copy's line, where "Only on … so far" would read wrong. */
+const ONLY: Record<string, string> = { watch: "Read straight from the watch.", logged: "Told to the coach, with no recording.", phone: "Recorded with Tartan." };
+
 const ORDER = ["watch", "strava", "health", "intervals", "phone", "suunto-cloud", "logged"];
 
 /**
@@ -387,7 +439,7 @@ const ORDER = ["watch", "strava", "health", "intervals", "phone", "suunto-cloud"
  * the streets fade in under it when the map has loaded. A picture, not a control: it never takes
  * the sheet's scroll or drag. Offline, the line alone stays. Freed when the sheet closes.
  */
-function streetMap(host: HTMLElement, latlng: Array<[number, number] | null>): void {
+function streetMap(host: HTMLElement, latlng: Array<[number, number] | null>, pins: RoutePin[]): void {
   const line = latlng.filter((p): p is [number, number] => !!p && Number.isFinite(p[0]) && Number.isFinite(p[1])).map(([la, lo]) => [lo, la] as [number, number]);
   if (line.length < 2) return;
   // The map's own element sits inside the overlay: MapLibre makes its container position: relative.
@@ -408,6 +460,7 @@ function streetMap(host: HTMLElement, latlng: Array<[number, number] | null>): v
       m.addLayer({ id: "run-casing", type: "line", source: "run", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": paper, "line-width": 7 } });
       m.addLayer({ id: "run-line", type: "line", source: "run", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": primary, "line-width": 3.5 } });
       m.addLayer({ id: "run-ends", type: "circle", source: "ends", paint: { "circle-radius": 5, "circle-color": ["case", ["==", ["get", "end"], 0], paper, primary], "circle-stroke-color": primary, "circle-stroke-width": 2 } });
+      for (const p of pins) new maplibregl.Marker({ element: el("span", { class: `moment-n on-map${p.good ? " good" : ""}` }, String(p.n)) }).setLngLat([p.at[1], p.at[0]]).addTo(m);
       const b = line.reduce((bb, p) => bb.extend(p), new maplibregl.LngLatBounds(line[0]!, line[0]!));
       m.fitBounds(b, { padding: 28, duration: 0, maxZoom: 16 });
       m.once("idle", () => host.classList.add("has-streets"));

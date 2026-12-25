@@ -398,7 +398,10 @@ export function stackBar(container: HTMLElement, segments: Array<{ name: string;
 
 // ------------------------------------------------------------------ route
 
-export function routeMap(container: HTMLElement, latlng: Array<[number, number] | null>, ariaLabel: string): void {
+/** A numbered pin on the route: a run's moment (src/run-moments.ts), at [lat, lon]. */
+export type RoutePin = { n: number; at: [number, number]; good: boolean };
+
+export function routeMap(container: HTMLElement, latlng: Array<[number, number] | null>, ariaLabel: string, pins: RoutePin[] = []): void {
   const pts = latlng.filter((p): p is [number, number] => !!p && Number.isFinite(p[0]) && Number.isFinite(p[1]));
   if (pts.length < 2) return;
   const lat0 = pts.reduce((n, p) => n + p[0], 0) / pts.length;
@@ -427,6 +430,12 @@ export function routeMap(container: HTMLElement, latlng: Array<[number, number] 
       route,
       svg("circle", { cx: sx, cy: sy, r: 6, class: "route-start" }),
       svg("circle", { cx: ex, cy: ey, r: 6, class: "route-end" }),
+      ...pins.map((p) => {
+        const [x, y] = [ox + (p.at[1] * kx - minX) * s, oy + (-p.at[0] - minY) * s];
+        const n = svg("text", { x, y, "text-anchor": "middle", "dominant-baseline": "central" });
+        n.textContent = String(p.n);
+        return svg("g", { class: `route-pin${p.good ? " good" : ""}` }, svg("circle", { cx: x, cy: y, r: 12 }), n);
+      }),
     ),
   );
 }

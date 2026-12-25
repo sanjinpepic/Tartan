@@ -1,6 +1,7 @@
 /** Record: a run with the phone's GPS, then keep it and send it to Strava. */
 import { track } from "../../src/recording.ts";
 import type { RecordingSummary } from "../../src/recording.ts";
+import { flatten, stepDetail } from "../../src/workout/guided.ts";
 import { dateShort, el, fmtClock, hhmm, icon, num } from "../lib/dom.ts";
 import * as rec from "../recorder.ts";
 import { act, app, hooks, isNative, notify } from "../state.ts";
@@ -9,6 +10,10 @@ import { largeTitle } from "./today.ts";
 
 let unsubscribe: (() => void) | null = null;
 let ticker: ReturnType<typeof setInterval> | null = null;
+/** Finish takes two taps: until when the second one counts. Kept here, as the panel is redrawn every second. */
+let finishArmed = 0;
+/** Today's session, which a guided run follows. */
+let session: Awaited<ReturnType<typeof rec.todaysSession>> = null;
 
 const pace = (mps: number) => {
   if (!(mps > 0.3)) return "–:––";
@@ -38,6 +43,13 @@ export async function renderRecord(root: HTMLElement): Promise<void> {
     const s = rec.getRecorder();
     if (s.status === "recording") draw(s);
   }, 1000);
+  void rec
+    .todaysSession()
+    .catch(() => null)
+    .then((s) => {
+      session = s;
+      if (rec.getRecorder().status === "idle") draw(rec.getRecorder());
+    });
   await drawPast(past);
 }
 
@@ -55,7 +67,7 @@ function content(s: rec.RecState): Array<Node | null> {
   const cur = recent.length > 1 ? (recent.at(-1)!.d - recent[0]!.d) / ((recent.at(-1)!.t - recent[0]!.t) / 1000) : 0;
   const gps =
     s.gpsError ? el("p", { class: "gps bad" }, icon("warn", "ic sm"), s.gpsError)
-    : s.accuracy === undefined ? (s.status === "idle" ? null : el("p", { class: "gps" }, el("span", { class: "spinner", "aria-hidden": "true" }), "Finding GPS…"))
+    : s.accuracy === undefined ? (s.status === "idle" ? el("p", { class: "gps" }, "The GPS starts with the run and says when its fix is good; wait for that before you head off.") : el("p", { class: "gps" }, el("span", { class: "spinner", "aria-hidden": "true" }), "Finding GPS…"))
     : el("p", { class: `gps ${s.accuracy <= 15 ? "good" : s.accuracy <= 35 ? "ok" : "bad"}` }, icon("pin", "ic sm"), s.accuracy <= 15 ? `GPS good (±${s.accuracy} m)` : s.accuracy <= 35 ? `GPS fair (±${s.accuracy} m)` : `Weak GPS (±${s.accuracy} m): distance waits for a better fix`);
   const hrBtn = el("button", { type: "button", class: "btn tonal small" }, icon("heart", "ic sm"), s.hr ? `${s.hr.name}` : "Connect heart rate");
   hrBtn.onclick = () => act(hrBtn, "Heart rate", () => rec.connectHeartRate());
@@ -77,8 +89,20 @@ function content(s: rec.RecState): Array<Node | null> {
   pauseBtn.onclick = () => rec.pause();
   const resumeBtn = el("button", { type: "button", class: "btn filled big-btn" }, icon("play"), "Resume");
   resumeBtn.onclick = () => rec.resume();
-  const finishBtn = el("button", { type: "button", class: "btn tonal big-btn" }, icon("stop"), "Finish");
-  finishBtn.onclick = () => act(finishBtn, "Finishing", () => rec.finish());
+  const finishWord = () => (Date.now() < finishArmed ? "Tap to finish" : "Finish");
+  const finishLabel = el("span", { "aria-live": "polite" }, finishWord());
+  const finishBtn = el("button", { type: "button", class: "btn tonal big-btn" }, icon("stop"), finishLabel);
+  finishBtn.onclick = () => {
+    // A tap by mistake shouldn't end a run: it asks for a second one within 4 seconds.
+    if (Date.now() >= finishArmed) {
+      finishArmed = Date.now() + 4000;
+      finishLabel.textContent = finishWord();
+      setTimeout(() => (finishLabel.textContent = finishWord()), 4050);
+      return;
+    }
+    finishArmed = 0;
+    void act(finishBtn, "Finishing", () => rec.finish());
+  };
   const controls =
     s.status === "idle" ? [startBtn]
     : s.status === "recording" ? [pauseBtn, finishBtn]
@@ -90,6 +114,7 @@ function content(s: rec.RecState): Array<Node | null> {
     gps,
     el("div", { class: "row record-controls" }, ...controls),
     el("div", { class: "row record-extras" }, hrBtn, voiceSwitch()),
+    s.status === "idle" ? guideSwitch() : null,
     s.status === "idle"
       ? el(
           "p",
@@ -111,6 +136,21 @@ function voiceSwitch(): HTMLElement {
     sw.setAttribute("aria-checked", String(on));
   };
   return el("label", { class: "voice-switch" }, el("span", {}, "Voice cues"), sw);
+}
+
+/** Follow today's session step by step, or just run: asked before the start. */
+function guideSwitch(): HTMLElement | null {
+  if (!session) return null;
+  const steps = flatten(session.workout);
+  if (!steps.length) return null;
+  const name = session.workout.name.replace(/^\w{3} /, "");
+  const first = `${steps[0]!.label} · ${stepDetail(steps[0]!)}`;
+  const sw = el("button", { type: "button", role: "switch", class: "switch", "aria-checked": String(rec.guideOn()), "aria-label": `Guide me through ${name}` }, el("i"));
+  sw.onclick = () => {
+    rec.setGuide(!rec.guideOn());
+    sw.setAttribute("aria-checked", String(rec.guideOn()));
+  };
+  return el("div", { class: "switch-row" }, el("div", {}, el("h3", {}, `Guide me through ${name}`), el("p", { class: "sub" }, `Today's session, step by step: ${first}${steps.length > 1 ? `, then ${steps.length - 1} more` : ""}.`)), sw);
 }
 
 /** A guided run's step (src/workout/guided.ts): what it is, what's left, what's next, and Next step. */
@@ -161,7 +201,7 @@ function finished(s: rec.RecState): Node[] {
       el("div", { class: "rstat" }, el("dt", {}, "Avg heart rate"), el("dd", {}, sum.avg_hr ? String(sum.avg_hr) : "–", sum.avg_hr ? el("small", {}, " bpm") : "")),
     ),
     el("label", { class: "field" }, el("span", {}, "Name"), name),
-    el("label", { class: "check" }, up, "Send to Strava"),
+    el("label", { class: "check" }, up, el("span", {}, "Send to Strava", el("small", { class: "sub" }, " Once it's saved; it joins your library with the next sync, as one workout."))),
     el("div", { class: "row" }, save, drop),
   ];
 }
@@ -186,7 +226,7 @@ async function drawPast(box: HTMLElement): Promise<void> {
   box.dataset.past = "";
   const list = await app.api.json<RecordingSummary[]>("/api/recordings").catch(() => []);
   const done = list.filter((r) => r.end);
-  box.replaceChildren(el("div", { class: "card-head" }, el("h2", {}, "Recorded on this phone")));
+  box.replaceChildren(el("div", { class: "card-head" }, el("h2", {}, isNative ? "Recorded on this phone" : "Recorded here")));
   if (!done.length) {
     box.append(el("p", { class: "empty" }, "Runs you record here appear in Activities too, and on Strava once sent."));
     return;
@@ -194,18 +234,17 @@ async function drawPast(box: HTMLElement): Promise<void> {
   const rows = el("ul", { class: "rows" });
   for (const r of done.slice(0, 20)) {
     const d = new Date(r.start);
-    const status =
-      r.strava?.status === "done" ? el("span", { class: "effort-pill effort-easy" }, "On Strava")
-      : r.strava?.status === "error" ? el("span", { class: "effort-pill effort-hard", title: r.strava.error ?? "" }, "Upload failed")
-      : null;
-    const send = el("button", { type: "button", class: "btn tonal small" }, r.strava?.status === "error" ? "Try again" : "Send to Strava");
+    const failed = r.strava?.status === "error";
+    const send = el("button", { type: "button", class: "btn tonal small" }, failed ? "Try again" : "Send to Strava");
     send.onclick = () => act(send, "Strava upload", () => upload(r.id));
     rows.append(
       el(
         "li",
         { class: "rec-row" },
-        el("span", { class: "row-main" }, el("b", { class: "row-title" }, r.name ?? "Run"), el("span", { class: "row-sub" }, `${dateShort(d)} · ${hhmm(d)} · ${num(r.distance_m / 1000, 2)} km · ${fmtClock(r.moving_s)}`)),
-        status ?? send,
+        el("span", { class: "row-main" }, el("b", { class: "row-title" }, r.name ?? "Run"), el("span", { class: "row-sub" }, `${dateShort(d)} · ${hhmm(d)} · ${num(r.distance_m / 1000, 2)} km · ${fmtClock(r.moving_s)}`), failed && r.strava?.error ? el("span", { class: "row-sub rec-why" }, r.strava.error) : null),
+        r.strava?.status === "done"
+          ? el("span", { class: "effort-pill effort-easy" }, "On Strava")
+          : el("span", { class: "rec-send" }, failed ? el("span", { class: "effort-pill effort-hard" }, "Upload failed") : null, send),
       ),
     );
   }

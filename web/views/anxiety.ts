@@ -63,7 +63,7 @@ function weekRow(w: AnxietyWeek): HTMLElement {
     track.append(el("i", { class: "anx-line", style: `left:${at(lo)};width:${((hi - lo) / 4) * 100}%` }), el("i", { class: "anx-dot before", style: `left:${at(w.before)}` }), el("i", { class: "anx-dot after", style: `left:${at(w.after)}` }));
   } else if (w.arriving !== null) track.append(el("i", { class: "anx-dot before", style: `left:${at(w.arriving)}` }));
   const said = w.before !== null && w.after !== null ? `${num(w.before, 1)} before, ${num(w.after, 1)} after` : w.arriving !== null ? `${num(w.arriving, 1)} before` : "no answers";
-  return el("li", {}, el("span", { class: "anx-week" }, w.current ? "This week" : dateShort(new Date(w.week))), track, el("span", { class: "anx-km" }, `${num(w.km, w.km < 10 ? 1 : 0)} km`), el("span", { class: "sr-only" }, said));
+  return el("li", {}, el("span", { class: "anx-week" }, w.current ? "This week" : dateShort(new Date(w.week))), track, el("span", { class: "anx-km" }, `${num(w.km)} km`), el("span", { class: "sr-only" }, said));
 }
 
 /** What running did to it, a row per week. Null while the questions are off. */
@@ -79,12 +79,12 @@ export function anxietyCard(v: AnxietyView): HTMLElement | null {
     { class: "card anxiety", "data-reveal": "" },
     head(v.lines[0] ?? "Answer before and after the same run to see what it does."),
     v.lines[1] ? el("p", {}, v.lines[1]) : null,
-    el("div", { class: "anx-ends", "aria-hidden": "true" }, el("span", {}, "1, calm"), el("span", {}, "5, very anxious")),
+    el("div", { class: "anx-ends", "aria-hidden": "true" }, el("span", {}, NAMES[0]!), el("span", {}, NAMES[4]!)),
     el("ol", { class: "anx-weeks" }, ...rows.slice(0, ROWS).map(weekRow)),
     legend([{ name: "Before runs", color: "var(--s-context)", shape: "rect" }, { name: "After runs", color: "var(--primary)", shape: "rect" }]),
     v.amount ? el("p", {}, v.amount.text) : null,
     v.care ? el("p", { class: "anx-care" }, v.care) : null,
     el("p", { class: "footnote" }, "The average of your own answers, over runs where you gave both. It isn't a test or a diagnosis."),
-    tableTwin(["Week", "Before", "After", "Runs", "Distance"], rows.map((w) => [w.week, one(w.before ?? w.arriving), one(w.after), String(w.runs), `${num(w.km, 1)} km`])),
+    tableTwin(["Week", "Before", "After", "Runs", "Distance"], rows.map((w) => [w.week, one(w.before ?? w.arriving), one(w.after), String(w.runs), `${num(w.km)} km`])),
   );
 }

@@ -74,6 +74,8 @@ export interface PlanSession {
   activity?: Brief;
   /** Paces moved by a finished run's next-time rule (you applied it). */
   adjusted?: { shift_s: number; reason: string };
+  /** The weather expected at its time, for a session outdoors in the next days (src/workout-weather.ts). */
+  weather?: import("../src/workout-weather.ts").SessionForecast;
 }
 export interface PlanWeek {
   start: string;
@@ -112,7 +114,7 @@ export interface PlanView {
   /** Next time's weight, reps or seconds per exercise, for the watch. */
   lift_targets?: Record<string, { kg?: number; reps?: number; seconds?: number }>;
   /** The coach's suggested change to the plan, waiting for you (src/plan.ts planChanges). */
-  proposal?: { at: string; base: string; changes: PlanChange[]; note?: string; source: "chat" | "update" | "weekly" | "agent" | "life"; model?: string; conversation?: string } | null;
+  proposal?: { at: string; base: string; changes: PlanChange[]; note?: string; source: "chat" | "update" | "weekly" | "agent" | "life" | "weather"; model?: string; conversation?: string } | null;
   /** The last change you accepted, for a week: Undo brings the plan before it back. */
   last_change?: { at: string; changes: PlanChange[]; source: string; auto?: boolean } | null;
   /** One-tap life changes (src/life.ts): said you're ill, since when. */
@@ -174,6 +176,9 @@ export interface Targets {
     | null;
 }
 
+/** GET /api/readiness: this morning's check and body signals, and what today's session could become. */
+export type ReadinessView = Awaited<ReturnType<typeof import("../src/readiness.ts").todayReadiness>>;
+
 /** GET /api/today: how you are right now. */
 export interface TodayView {
   readiness: { state: "new" | "tired" | "building" | "steady" | "fresh" | "rested"; title: string; advice: string; why: string; fitness: number; fatigue: number; form: number; history_days: number };
@@ -181,6 +186,8 @@ export interface TodayView {
   week: { days: Array<{ date: string; km: number; minutes: number; workouts: number; future: boolean }>; km: number; minutes: number; climb: number; workouts: number; usual_km: number; usual_workouts: number };
   takeaways: Takeaway[];
   targets: Targets;
+  /** New milestones not put away yet, the most notable first (src/milestones.ts). */
+  milestones?: import("../src/milestones.ts").Milestone[];
   /** Tartan's T in Today's header (src/today-mark.ts): its state and a line for screen readers. */
   mark?: { state: "rest" | "session" | "best" | "tired" | "race"; label: string };
 }
@@ -266,6 +273,10 @@ export interface ScheduleView {
     notify?: { morning: boolean; morning_at: string; review: boolean; run: boolean };
     /** The coach asks how anxious you feel before and after a run. */
     anxiety?: boolean;
+    /** On a bad-weather day: what Today offers instead of the run, what puts you off, and below what is cold (°C). */
+    bad_weather?: "run" | "swim" | "ride" | "treadmill";
+    avoid?: string[];
+    cold_below?: number;
   };
   today: string;
   morning?: { readiness: string | null; proposed: number; plan: boolean };
