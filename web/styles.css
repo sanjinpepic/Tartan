@@ -2772,6 +2772,7 @@ html.native-screen #topbar, html.native-screen #view { visibility: hidden; }
   .plan-bar .seg { flex: 1; padding: 0 10px; }
   .plan-bar .life-btn { padding: 0 14px; }
 }
+@media (max-width: 380px) { .plan-bar .seg, .workouts-card .every .seg { padding: 0 6px; } .plan-bar .life-btn { padding: 0 12px; } }
 .watch-line { display: flex; align-items: center; gap: 8px; margin: -8px 0 -6px; padding-left: 4px; min-height: 40px; color: var(--ink-2); font-size: 0.9375rem; }
 .watch-line[hidden] { display: none; }
 .watch-line-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
