@@ -162,14 +162,28 @@ function morningCheck(answered: (r: ReadinessView) => void, swapped: (r: Readine
   let fold: ReturnType<typeof setTimeout> | undefined;
   let painOpen = false;
   let painArea: string | null = null;
+  // Answers tapped one after the other: each is saved after the one before and carries it along,
+  // and only the last one's answer is drawn (a quick second tap would lose the first).
+  type Said = NonNullable<ReadinessView["checkin"]>;
+  type Answers = { sleep?: Said["sleep"]; legs?: Said["legs"]; pain?: { area: string; level: 1 | 2 | 3 } | null };
+  let picked: Answers | null = null;
+  let saving: Promise<unknown> = Promise.resolve();
+  let taps = 0;
   const paint = (r: ReadinessView) => {
     box.hidden = false;
     clearTimeout(fold);
     const measured = r.sleep_measured !== null;
-    const send = (next: object, b: HTMLButtonElement) =>
-      act(b, "Morning check", async () => {
+    const send = (next: Answers, b: HTMLButtonElement) => {
+      picked = next;
+      const tap = ++taps;
+      const saved = saving.then(async () => {
         const res = await app.api.request("/api/readiness", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(next) });
-        const said = (await res.json()) as ReadinessView;
+        return (await res.json()) as ReadinessView;
+      });
+      saving = saved.catch(() => {});
+      return act(b, "Morning check", async () => {
+        const said = await saved.finally(() => tap === taps && (picked = null));
+        if (tap !== taps) return;
         answered(said);
         if (editing && complete(said) && !painOpen) {
           fold = setTimeout(() => {
@@ -178,7 +192,11 @@ function morningCheck(answered: (r: ReadinessView) => void, swapped: (r: Readine
           }, 3000);
         }
       });
-    const base = () => ({ ...(measured || !r.checkin?.sleep ? {} : { sleep: r.checkin.sleep }), ...(r.checkin?.legs ? { legs: r.checkin.legs } : {}), ...(r.checkin?.pain ? { pain: r.checkin.pain } : {}) });
+    };
+    const base = (): Answers => {
+      const c: Answers | null = picked ?? r.checkin;
+      return { ...(measured || !c?.sleep ? {} : { sleep: c.sleep }), ...(c?.legs ? { legs: c.legs } : {}), ...(c?.pain ? { pain: c.pain } : {}) };
+    };
     const row = (label: string, key: "sleep" | "legs", words: [string, string, string]) =>
       el(
         "div",
