@@ -239,6 +239,8 @@ export class Weather {
    */
   async pastDays(days = 84, now = Date.now()): Promise<Hour[] | null> {
     const c = await this.cache();
+    // The demo's rainy week asks nobody anything, whether the weather service is quick, slow or down.
+    if (c.forecast?.pinned) return null;
     if (c.past && now - c.past.fetched < 20 * HOUR) return c.past.hours;
     const where = c.at ?? (await whereYouRun(this.lib));
     if (!where) return null;

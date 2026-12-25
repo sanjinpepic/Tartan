@@ -1,5 +1,5 @@
 /** The weather each outdoor workout was done in (src/workout-weather.ts): mapped, kept once, never online in tests. */
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Analytics } from "../src/analytics.ts";
 import { createApi } from "../src/api.ts";
 import { MemoryDisk } from "../src/disk.ts";
@@ -271,6 +271,18 @@ describe("the forecast on planned sessions", () => {
 });
 
 describe("the forecast in the plan's payload", () => {
+  // Counted: with the rainy week pinned nothing may ask the weather service.
+  const before = globalThis.fetch;
+  let asked: string[] = [];
+  beforeEach(() => {
+    asked = [];
+    globalThis.fetch = (async (u: unknown) => {
+      asked.push(String(u));
+      throw new Error("offline");
+    }) as unknown as typeof fetch;
+  });
+  afterEach(() => void (globalThis.fetch = before));
+
   test("the demo's pinned rainy week: each outdoor session ahead carries its weather, indoor ones none (no network)", async () => {
     const disk = new MemoryDisk();
     const store = new LocalStore(disk);
@@ -281,6 +293,7 @@ describe("the forecast in the plan's payload", () => {
     const call = async (path: string, method = "GET", body?: unknown) => (await api.handle(new Request(`http://x${path}`, { method, ...(body ? { body: JSON.stringify(body) } : {}) })))!;
     expect((await call("/api/plan/basic", "POST", {})).status).toBe(200);
     expect((await call("/api/sample/rain", "POST", {})).status).toBe(200);
+    asked = [];
     type Ses = { kind: string; title: string; status: string; weather?: { sky: string; condition: string; wind_kmh?: number; temp_c: number; at: string } };
     const plan = (await (await call("/api/plan")).json()) as { today: string; weeks: Array<{ days: Array<{ date: string; sessions: Ses[] }> }> };
     const ahead = plan.weeks.flatMap((w) => w.days).filter((d) => d.date >= plan.today).flatMap((d) => d.sessions);
@@ -289,6 +302,8 @@ describe("the forecast in the plan's payload", () => {
     for (const s of outdoors.slice(0, 3)) expect(s.weather).toMatchObject({ condition: "rain", sky: "Heavy rain", wind_kmh: 40, temp_c: 9 });
     expect(outdoors[0]!.weather!.at).toMatch(/^\d\d:\d\d$/);
     for (const s of ahead.filter((x) => ["strength", "swim", "rest"].includes(x.kind))) expect(s.weather).toBeUndefined();
+    expect((await call("/api/readiness")).status).toBe(200);
+    expect(asked).toEqual([]);
     // Taken off, the forecast is gone with it, and the plan reads as before.
     await call("/api/sample/rain", "POST", { off: true });
   });
