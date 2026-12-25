@@ -449,7 +449,7 @@ try {
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Provider", exact: true }).click();
     await page.getByRole("option", { name: /Anthropic/ }).click();
-    await page.fill('input[aria-label="Anthropic API key"]', "sk-test");
+    await page.fill('input[aria-label="Anthropic API key"]', "sk-ant-test-0123456789abcdefghij");
     await page.click('button:has-text("Save")');
     // No plan yet: the coach introduces itself; asking anything opens the conversation.
     await page.waitForSelector("form.intake");
@@ -592,6 +592,13 @@ try {
     await page.evaluate(() => Object.defineProperty(navigator, "bluetooth", { value: {}, configurable: true }));
     await page.goto(base + "#today");
     await page.evaluate(() => Object.defineProperty(navigator, "bluetooth", { value: {}, configurable: true }));
+    await page.evaluate(() => (location.hash = "#coach"));
+    // Only for someone who uses a Suunto: nothing about a watch before the first sync with one.
+    await page.waitForSelector(".plan-week", { timeout: 10_000 });
+    if (await page.locator(".watch-line:not([hidden])").count()) throw new Error("the watch line shows without a watch");
+    await page.evaluate(() => localStorage.setItem("freesuunto.watch.lastsync", JSON.stringify({ name: "Suunto Run 2", at: new Date().toISOString() })));
+    await page.evaluate(() => (location.hash = "#today"));
+    await page.waitForSelector(".today-body");
     await page.evaluate(() => (location.hash = "#coach"));
     // The plan: one quiet line on the watch above the weeks, no watch card.
     await page.waitForSelector(".watch-line:not([hidden])", { timeout: 10_000 });
@@ -1161,8 +1168,13 @@ try {
   await step("body", async () => {
     // The demo watch's day in the readiness card's strip; a tap opens all of it.
     await page.goto(base + "#today");
-    await page.waitForSelector(".readiness .vitals:not([hidden])", { timeout: 10_000 });
-    console.log(`    strip: ${(await page.locator(".vitals").innerText()).replace(/\s+/g, " ")}`);
+    // The sample's night ends at 06:36: before then this morning isn't measured yet, so there is no
+    // strip, and sleep is asked too. (TZ=Asia/Tokyo runs it by day from an evening in Europe.)
+    const early = new Date().getHours() * 60 + new Date().getMinutes() < 6 * 60 + 40;
+    if (!early) {
+      await page.waitForSelector(".readiness .vitals", { timeout: 10_000 });
+      console.log(`    strip: ${(await page.locator(".vitals").innerText()).replace(/\s+/g, " ")}`);
+    }
     if (out) {
       await page.evaluate(() => { const e = document.querySelector(".readiness")!; const m = document.getElementById("main")!; m.scrollTo({ top: m.scrollTop + e.getBoundingClientRect().top - 70, behavior: "instant" as ScrollBehavior }); });
       await page.waitForTimeout(700);
@@ -1174,12 +1186,11 @@ try {
     if (await page.locator(".morning .morning-row").count()) throw new Error("the answered morning check is still open");
     await page.locator(".morning .morning-change").click();
     const rows = await page.locator(".morning .morning-row").evaluateAll((rs) => rs.map((r) => r.getAttribute("aria-label")));
-    // The sample's night ends at 06:36: before then it isn't measured yet, so sleep is asked too.
-    const askedFor = new Date().getHours() * 60 + new Date().getMinutes() < 6 * 60 + 40 ? "Sleep,Legs" : "Legs";
+    const askedFor = early ? "Sleep,Legs" : "Legs";
     if (rows.join() !== askedFor) throw new Error(`the morning check asks: ${rows.join(", ")}`);
     if (out) await page.locator(".card.readiness").screenshot({ path: `${out}/morning-legs-only.png` });
-    // The strip leads to You, where sleep and vitals sit under the body.
-    await page.locator(".vitals").click();
+    // The strip (or Your body under it) leads to You, where sleep and vitals sit under the body.
+    await page.locator(early ? ".readiness .body-link" : ".vitals").click();
     await page.waitForSelector(".you-vitals .body-tile.rest", { timeout: 10_000 });
     if (!(await page.evaluate(() => location.hash === "#you"))) throw new Error("the strip didn't open Body");
     // Body isn't a tab: Today stays highlighted, and Body doesn't repeat the readiness card.
@@ -1189,7 +1200,7 @@ try {
     console.log(`    ${tiles.join("\n    ")}`);
     if (!/\d+ bpm/.test(tiles[0] ?? "")) throw new Error(`no resting heart rate: ${tiles[0]}`);
     if (!/9[67]\s*%/.test(tiles[2] ?? "")) throw new Error(`no blood-oxygen reading: ${tiles[2]}`);
-    if (!(await page.locator(".you-vitals .hr-path").count())) throw new Error("no heart-rate line for today");
+    if (!early && !(await page.locator(".you-vitals .hr-path").count())) throw new Error("no heart-rate line for today");
     if (out) {
       await page.locator(".you-vitals").scrollIntoViewIfNeeded();
       await page.waitForTimeout(600);
@@ -1455,7 +1466,7 @@ console.log("phone mode: all good");
 function startMockClaude() {
   let browserHeader = false;
   let planRequest = "";
-  const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "POST, OPTIONS" };
+  const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "GET, POST, OPTIONS" };
   const sse = (events: object[]) =>
     new Response(events.map((e) => `event: ${(e as { type: string }).type}\ndata: ${JSON.stringify(e)}\n\n`).join(""), { headers: { "content-type": "text/event-stream", ...cors } });
   const start = { type: "message_start", message: { id: "msg", type: "message", role: "assistant", model: "claude-opus-5-5", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } };
@@ -1465,6 +1476,8 @@ function startMockClaude() {
     port: 0,
     async fetch(req) {
       if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+      // A key is checked before it's saved: the models it can use.
+      if (req.method === "GET") return Response.json({ data: [{ type: "model", id: "claude-sonnet-5-5", display_name: "Claude Sonnet 5.5", created_at: "2026-01-01T00:00:00Z" }], has_more: false, first_id: null, last_id: null }, { headers: cors });
       browserHeader ||= req.headers.get("anthropic-dangerous-direct-browser-access") === "true";
       const body = (await req.json()) as { messages: Array<{ content: unknown }>; stream?: boolean };
       const last = body.messages.at(-1)!.content;
