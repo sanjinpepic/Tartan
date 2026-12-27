@@ -39,9 +39,9 @@ export class LoggedWorkouts {
     return (await readJson<LoggedWorkout[]>(this.disk, FILE)) ?? [];
   }
 
-  async add(w: Omit<LoggedWorkout, "id" | "logged">): Promise<LoggedWorkout> {
+  async add(w: Omit<LoggedWorkout, "id" | "logged">, id = crypto.randomUUID().slice(0, 8)): Promise<LoggedWorkout> {
     const all = await this.all();
-    const saved: LoggedWorkout = { ...w, id: crypto.randomUUID().slice(0, 8), logged: new Date().toISOString() };
+    const saved: LoggedWorkout = { ...w, id, logged: new Date().toISOString() };
     await this.write([...all, saved]);
     return saved;
   }

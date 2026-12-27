@@ -327,7 +327,10 @@ starting runs calmer than the week before, and, after six full weeks, whether th
 are the calmer ones. The coach's weekly review says it too. It's an average of your own answers, not
 a test or a diagnosis: it never changes your plan or readiness, and when it stays high for two weeks
 it says to talk to someone. The answers are kept with the rest of your data and follow the phone and
-PC link; the coach and MCP agents read them as `get_anxiety`. Notifications never name it.
+PC link; the coach and MCP agents read them as `get_anxiety`. Notifications never name it. A launcher you allow can ask in Tartan's place and hand over your answer
+(`CHECK_IN`, its own permission): it gets the question, never earlier answers, and what you tell it
+while Tartan is closed is filed when Tartan next runs (`src/home.ts`). An answer about no run is kept
+beside the others and never counted as before or after one.
 
 ### Body: heart rate, sleep and blood oxygen
 

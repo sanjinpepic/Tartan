@@ -2,7 +2,9 @@
  * Anxiety, before and after a run, in your own numbers: 1 calm … 5 very anxious. The coach asks on
  * Today before a planned run and again when the run comes in (or in the chat), and each week says
  * what running did to it: before against after, this week against last, and the weeks you ran more
- * against the weeks you ran less. Off until you turn it on (Settings, Training times).
+ * against the weeks you ran less. Off until you turn it on (Settings, Training times). An answer
+ * can also be about no run at all ("now", from the home screen): kept beside them, and never
+ * counted as before or after one.
  *
  * What it isn't: a test or a diagnosis. It never changes the plan or readiness, the words say what
  * went together and not what caused what, and when it stays high for two weeks they say to talk to
@@ -31,7 +33,7 @@ const SAME = 0.3;
 const EACH_SIDE = 3;
 
 export interface Entry {
-  when: "before" | "after";
+  when: "before" | "after" | "now";
   /** When it was answered (ISO, UTC). */
   at: string;
   /** Missing: asked, and put away with Not now. */
@@ -73,6 +75,9 @@ export interface AnxietyWeek {
   /** The average before a run over every run answered before, and how many. */
   arriving: number | null;
   arriving_n: number;
+  /** The average of the answers about no run, and how many; left out without any. */
+  other?: number;
+  other_n?: number;
 }
 
 /** The weeks you ran more against the weeks you ran less: how anxious you were before runs in each. */
@@ -93,6 +98,8 @@ export interface Ask {
   run?: string;
   question: string;
   detail: string;
+  /** Asked no longer than this (epoch ms). */
+  until?: number;
 }
 
 export interface Said {
@@ -155,8 +162,9 @@ export function rate(runs: Run[], entries: Entries): RatedRun[] {
 }
 
 /** Week by week, oldest first, the last one holding `today`. */
-export function weekly(rated: RatedRun[], today: string, weeks: number): AnxietyWeek[] {
+export function weekly(rated: RatedRun[], today: string, weeks: number, entries: Entries = {}): AnxietyWeek[] {
   const now = mondayOf(today);
+  const others = Object.values(entries).flatMap((e) => (e.when === "now" && e.level ? [{ level: e.level, date: new Date(e.at).toLocaleDateString("sv") }] : []));
   return Array.from({ length: weeks }, (_, i) => {
     const week = addDays(now, -7 * (weeks - 1 - i));
     const end = addDays(week, 7);
@@ -164,7 +172,8 @@ export function weekly(rated: RatedRun[], today: string, weeks: number): Anxiety
     const both = rs.filter((r) => r.before && r.after);
     const arriving = rs.flatMap((r) => (r.before ? [r.before] : []));
     const [b, a] = [mean(both.map((r) => r.before!)), mean(both.map((r) => r.after!))];
-    return { week, current: week === now, runs: rs.length, km: round1(rs.reduce((n, r) => n + r.km, 0)), rated: both.length, before: b, after: a, change: b === null || a === null ? null : a - b, arriving: mean(arriving), arriving_n: arriving.length };
+    const other = others.filter((x) => x.date >= week && x.date < end).map((x) => x.level);
+    return { week, current: week === now, runs: rs.length, km: round1(rs.reduce((n, r) => n + r.km, 0)), rated: both.length, before: b, after: a, change: b === null || a === null ? null : a - b, arriving: mean(arriving), arriving_n: arriving.length, ...(other.length ? { other: mean(other)!, other_n: other.length } : {}) };
   });
 }
 
@@ -226,13 +235,13 @@ export function askNow(runs: Run[], entries: Entries, plan: PlanLike | null, now
   const last = runs.at(-1);
   const all = Object.values(entries);
   if (last && now >= last.end && now - last.end <= AFTER_MS && !all.some((e) => isAfter(e, last)))
-    return { when: "after", run: last.id, question: "How anxious did you feel after your run?", detail: [last.name, last.km ? `${one(last.km)} km` : null].filter(Boolean).join(" · ") };
+    return { when: "after", run: last.id, question: "How anxious did you feel after your run?", detail: [last.name, last.km ? `${one(last.km)} km` : null].filter(Boolean).join(" · "), until: last.end + AFTER_MS };
   // Before: a run planned and not done; or, with no plan for today, a day without a run yet.
   const day = plan?.weeks.flatMap((w) => w.days).find((d) => d.date === today);
   const next = day?.sessions.find((s) => !NOT_RUNS.has(s.kind) && s.status !== "done");
   if (day ? !next : runs.some((r) => r.date === today)) return null;
   if (standing(entries, runs, now, today)) return null;
-  return { when: "before", question: "How anxious do you feel before your run?", detail: next ? `${next.title}. Best answered as you head out.` : "If you're running today. Best answered as you head out." };
+  return { when: "before", question: "How anxious do you feel before your run?", detail: next ? `${next.title}. Best answered as you head out.` : "If you're running today. Best answered as you head out.", until: Date.parse(`${addDays(today, 1)}T00:00:00`) };
 }
 
 /** The answer (or Not now) already given today for the run still to come: its key and entry. */
@@ -264,16 +273,27 @@ export class Anxiety {
 
   /** Keep an answer (no level: Not now). Answering again for the same run takes the first one's place. */
   async save(a: { when: string; level?: number; run?: { id: string; start: string | number } }, rows: Row[], now = Date.now()): Promise<Entry> {
-    if (a.when !== "before" && a.when !== "after") throw new Error("before or after the run?");
+    if (a.when !== "before" && a.when !== "after" && a.when !== "now") throw new Error("before or after the run?");
+    if (a.when === "now" && a.level === undefined) throw new Error("anxiety is 1 (calm) to 5 (very anxious)");
     if (a.level !== undefined && !isLevel(a.level)) throw new Error("anxiety is 1 (calm) to 5 (very anxious)");
     if (a.when === "after" && !a.run) throw new Error("which run?");
     const all = await this.entries();
     const at = new Date(now).toISOString();
     const entry: Entry = { when: a.when, at, ...(a.level ? { level: a.level as Level } : {}), ...(a.when === "after" ? { run: a.run!.id, start: new Date(a.run!.start).toISOString() } : {}) };
-    const same = a.when === "after" ? Object.keys(all).find((k) => isAfter(all[k]!, { id: entry.run!, start: Date.parse(entry.start!) } as Run)) : standing(all, runsOf(rows), now, new Date(now).toLocaleDateString("sv"))?.[0];
-    all[same ?? (a.when === "after" ? `after:${entry.run}` : `before:${at}`)] = entry;
+    const same = a.when === "after" ? Object.keys(all).find((k) => isAfter(all[k]!, { id: entry.run!, start: Date.parse(entry.start!) } as Run)) : a.when === "now" ? undefined : standing(all, runsOf(rows), now, new Date(now).toLocaleDateString("sv"))?.[0];
+    all[same ?? (a.when === "after" ? `after:${entry.run}` : `${a.when}:${at}`)] = entry;
     await this.disk.write(FILE, JSON.stringify(all));
     return entry;
+  }
+
+  /** Takes back the answer given at [at] (epoch ms); false when there's none. */
+  async remove(at: number): Promise<boolean> {
+    const all = await this.entries();
+    const k = Object.keys(all).find((x) => Date.parse(all[x]!.at) === at);
+    if (!k) return false;
+    delete all[k];
+    await this.disk.write(FILE, JSON.stringify(all));
+    return true;
   }
 
   /** Everything the screens and the coach show, from the workouts of the last `weeks` weeks. */
@@ -282,13 +302,14 @@ export class Anxiety {
     const entries = await this.entries();
     const runs = runsOf(o.rows);
     const rated = rate(runs, entries);
-    const all = weekly(rated, o.today, o.weeks ?? 12);
-    const first = all.findIndex((w) => w.arriving_n || w.rated);
+    const all = weekly(rated, o.today, o.weeks ?? 12, entries);
+    const first = all.findIndex((w) => w.arriving_n || w.rated || w.other_n);
     const weeks = first < 0 ? [] : all.slice(first);
     const [cur, last] = [weeks.at(-1), weeks.at(-2)];
     const lines = [
       (cur && weekLine(cur, "This week")) ?? (last && weekLine(last, "Last week")),
       trendLine(cur, last, "You're starting runs this week"),
+      cur?.other_n ? `Away from runs this week: ${one(cur.other!)}, over ${cur.other_n} answer${cur.other_n === 1 ? "" : "s"}.` : null,
     ].filter((x): x is string => !!x);
     return {
       on: o.on,

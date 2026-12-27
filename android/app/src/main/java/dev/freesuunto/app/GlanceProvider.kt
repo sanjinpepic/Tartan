@@ -16,29 +16,69 @@ import org.json.JSONObject
  * person allowed to "read your Tartan summary" (`<applicationId>.permission.READ_GLANCE`).
  *
  * One row, one column `card`: the card as JSON. Actions open Tartan with the extras they carry
- * (`tartan.open` a screen, `tartan.ask` a question for the coach). [changed] tells observers.
+ * (`tartan.open` a screen, `tartan.ask` a question for the coach, `tartan.send` asked at once).
+ * `answer`: the coach's answer to a question asked from the home screen (HomeAnswer), never a
+ * conversation started in Tartan. [changed] tells observers.
  */
 class GlanceProvider : ContentProvider() {
     override fun onCreate() = true
 
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, sort: String?): Cursor {
         val ctx = context ?: return MatrixCursor(arrayOf(COLUMN))
+        // How you feel is asked about by itself, and only for an app allowed that too: reading Today isn't enough.
+        if (uri.lastPathSegment == CHECK) {
+            ctx.enforceCallingOrSelfPermission(permission(ctx), "check-ins need ${permission(ctx)}")
+            return MatrixCursor(arrayOf(COLUMN)).apply { addRow(arrayOf(check(ctx).toString())) }
+        }
         return MatrixCursor(arrayOf(COLUMN)).apply { addRow(arrayOf(card(ctx).toString())) }
     }
 
     override fun getType(uri: Uri) = "vnd.android.cursor.item/vnd.aether.glance"
-    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+    /** Something you told the home screen: kept (HomeInbox) until the engine files it. Null when it's nothing Tartan takes. */
+    override fun insert(uri: Uri, values: ContentValues?): Uri? {
+        val ctx = context ?: return null
+        ctx.enforceCallingOrSelfPermission(permission(ctx), "check-ins need ${permission(ctx)}")
+        val o = runCatching { JSONObject(values?.getAsString("told") ?: return null) }.getOrNull() ?: return null
+        if (!HomeInbox.put(ctx, o)) return null
+        changed(ctx)
+        return uri(ctx, CHECK).buildUpon().appendPath(o.optString("id")).build()
+    }
     override fun delete(uri: Uri, selection: String?, args: Array<out String>?) = 0
     override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<out String>?) = 0
 
     companion object {
         const val COLUMN = "card"
+        const val CHECK = "check"
+
+        /** Its own permission: see the check-ins, answer them, and add a workout. */
+        fun permission(context: Context) = "${context.packageName}.permission.CHECK_IN"
+        private fun uri(context: Context, path: String): Uri = Uri.parse("content://${context.packageName}.glance/$path")
 
         fun uri(context: Context): Uri = Uri.parse("content://${context.packageName}.glance/today")
 
         /** The widget's data changed (a sync, the app going to the background, a run's pace). */
         fun changed(context: Context) {
             runCatching { context.contentResolver.notifyChange(uri(context), null) }
+        }
+
+        /**
+         * What the coach asks now about how you feel, or what you said: only while you've turned
+         * the questions on. An answer waiting in the inbox counts as given.
+         */
+        fun check(context: Context, now: Long = System.currentTimeMillis()): JSONObject {
+            val out = JSONObject().put("v", 1).put("on", false)
+            val d = runCatching { context.getSharedPreferences(TodayWidget.PREFS, Context.MODE_PRIVATE).getString("data", null)?.let(::JSONObject) }.getOrNull() ?: return out
+            val c = d.optJSONObject("check") ?: return out
+            out.put("on", true).put("scale", JSONArray(listOf(R.string.anxiety_1, R.string.anxiety_2, R.string.anxiety_3, R.string.anxiety_4, R.string.anxiety_5).map { context.getString(it) }))
+            val waiting = HomeInbox.all(context).filter { it.optString("kind") == "anxiety" && it.optString("when") != "now" }
+            c.optJSONObject("ask")?.takeIf { a -> now < a.optLong("until", 0) }?.let { a ->
+                val run = a.optString("run")
+                if (waiting.none { it.optString("when") == a.optString("when") && it.optString("run") == run })
+                    out.put("ask", JSONObject().put("when", a.optString("when")).put("run", run)
+                        .put("question", context.getString(if (a.optString("when") == "before") R.string.anxiety_before_question else R.string.anxiety_after_question))
+                        .put("detail", if (a.optString("when") == "before") "" else a.optString("detail")).put("until", a.optLong("until")))
+            }
+            return out
         }
 
         fun card(context: Context): JSONObject {
@@ -58,6 +98,10 @@ class GlanceProvider : ContentProvider() {
             // the moment of today's session, when Tartan has one: a launcher raises the card before it
             d.optLong("at").takeIf { it > System.currentTimeMillis() - 15 * 60_000L }?.let {
                 card.put("at", it).put("lead_min", d.optInt("lead_min", 60))
+            }
+            // the way you'll likely run it, as [lat, lng] pairs: a launcher draws it as a breadcrumb before the run
+            d.optJSONObject("route")?.takeIf { run == null && (it.optJSONArray("line")?.length() ?: 0) >= 8 }?.let {
+                card.put("route", JSONObject().put("label", it.optString("label")).put("km", it.optDouble("km", 0.0)).put("line", it.getJSONArray("line")))
             }
             card.put("eyebrow", d.optString("label").ifEmpty { d.optString("when") })
                 .put("title", d.optString("title"))
@@ -88,9 +132,33 @@ class GlanceProvider : ContentProvider() {
                     .put("moving_s", run.optLong("moving_s"))
                     .put("from", run.optLong("from")))
             }
+            // the coach's answer to what was asked from the home screen (or that it's answering)
+            HomeAnswer.read(context)?.let { a ->
+                card.put("answer", JSONObject().put("q", a.optString("q")).put("text", a.optString("text")).put("pending", a.optBoolean("pending"))
+                    .put("by", a.optString("by")).put("at", a.optLong("at"))
+                    .put("action", JSONObject().put("label", "Continue").put("extras", JSONObject().put("tartan.open", "chat")
+                        .apply { a.optString("conversation").takeIf { it.isNotEmpty() }?.let { put("tartan.conversation", it) } })))
+            }
+            // the week's workouts, for the home's own timeline; tapped, the workout opens
+            d.optJSONArray("done")?.let { a ->
+                val runs = JSONArray()
+                // told to the home while Tartan was closed: there at once, and as Tartan has it once it's filed
+                HomeInbox.all(context).filter { it.optString("kind") == "workout" }.forEach { o ->
+                    val sport = o.optString("sport")
+                    runs.put(JSONObject().put("title", if (sport == "WeightTraining") "Strength" else sport).put("sport", sport).put("at", o.optLong("at") - o.optInt("min") * 60_000L).put("km", o.optDouble("km", 0.0)).put("min", o.optInt("min")))
+                }
+                for (i in 0 until a.length()) {
+                    val o = a.optJSONObject(i) ?: continue
+                    runs.put(JSONObject().put("title", o.optString("name")).put("sport", o.optString("sport")).put("at", o.optLong("start")).put("km", o.optDouble("km", 0.0)).put("min", o.optInt("min"))
+                        .put("extras", JSONObject().put("tartan.activity", o.optString("id"))))
+                }
+                card.put("done", runs)
+            }
             val actions = JSONArray()
             actions.put(if (run != null) action("Back to your run", "record") else action("Start a run", "record"))
-            actions.put(JSONObject().put("label", "Ask your coach").put("input", "tartan.ask").put("hint", "How should I run today?"))
+            // the box asks at once (a new conversation); "asks": "coach" lets a launcher send its coaching questions here
+            actions.put(JSONObject().put("label", "Ask your coach").put("input", "tartan.ask").put("hint", "How should I run today?")
+                .put("asks", "coach").put("extras", JSONObject().put("tartan.send", "1")))
             actions.put(action("Coach", "coach"))
             return card.put("actions", actions)
         }

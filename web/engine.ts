@@ -11,6 +11,7 @@ import { followTaps } from "./lib/taps.ts";
 import { afterRunSoon } from "./lib/after-run.ts";
 import { onDataChanged } from "./lib/read-cache.ts";
 import { updateWidget } from "./lib/widget.ts";
+import { drainInbox, followInbox } from "./lib/home-inbox.ts";
 import * as recorder from "./recorder.ts";
 import { maybeOnboard } from "./lib/intro.ts";
 import { boardModel, followBoard } from "./lib/board.ts";
@@ -58,6 +59,7 @@ void finishStravaReturn().finally(() => {
   void syncSchedule();
   // The note after a run: anything new since last time (the first time, what's here is only noted).
   afterRunSoon(5000);
+  followInbox();
 });
 followTaps();
 // Data comes in when the app opens, when you come back to it, and half-hourly.
@@ -65,6 +67,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") void updateWidget();
   void autoSync(false, "resume");
   if (document.visibilityState === "visible") void syncSchedule();
+  if (document.visibilityState === "visible") void drainInbox();
 });
 setInterval(() => void autoSync(false, "tick"), 30 * 60_000);
 void listenForStravaReturn();

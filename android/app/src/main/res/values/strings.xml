@@ -1844,6 +1844,8 @@
     <string name="common_day_letters">M T W T F S S</string>
     <string name="today_at_km">At %1$s km</string>
     <string name="widget_label">Tartan · Today</string>
+    <string name="check_in_permission_label">ask how you feel and keep your answers</string>
+    <string name="check_in_permission_description">Tartan\'s questions before and after a run, answered from your home screen, and workouts you tell it about. It never sees earlier answers.</string>
     <string name="glance_permission_label">read your Tartan summary</string>
     <string name="glance_permission_description">Today\'s session, how you are and the week\'s kilometres, as the Tartan widget shows them, for a launcher\'s glance page.</string>
     <plurals name="coach_minutes_ago">

@@ -47,6 +47,12 @@ object LiveUpdates {
     const val EXTRA_OPEN = "tartan.open"
     /** A question for the coach, put in Ask your coach (from a launcher's glance card). */
     const val EXTRA_ASK = "tartan.ask"
+    /** With [EXTRA_ASK]: asked at once, in a new conversation ("1"), not left in the box. */
+    const val EXTRA_SEND = "tartan.send"
+    /** With [EXTRA_OPEN] "chat": the conversation to open (the one a launcher's card shows). */
+    const val EXTRA_CONVERSATION = "tartan.conversation"
+    /** A workout to open, by its id (from a launcher's timeline). */
+    const val EXTRA_ACTIVITY = "tartan.activity"
     const val ACTION_RUN = "dev.freesuunto.app.RUN"
     const val EXTRA_RUN = "tartan.run"
 

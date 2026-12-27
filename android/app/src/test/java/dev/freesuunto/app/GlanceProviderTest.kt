@@ -52,6 +52,18 @@ class GlanceProviderTest {
         assertEquals("tartan.ask", actions.getJSONObject(1).getString("input"))
     }
 
+    @Test fun theLikelyRouteRidesAlongUntilTheRunStarts() {
+        val line = org.json.JSONArray().apply { repeat(12) { put(org.json.JSONArray().put(59.34 + it / 1000.0).put(18.05)) } }
+        val data = JSONObject().put("title", "8 km easy").put("route", JSONObject().put("label", "River loop").put("km", 8.1).put("line", line))
+        prefs.edit().clear().putString("data", data.toString()).commit()
+        val route = GlanceProvider.card(ctx).getJSONObject("route")
+        assertEquals("River loop", route.getString("label"))
+        assertEquals(12, route.getJSONArray("line").length())
+        // once running, the live tile takes over
+        prefs.edit().putString("run", JSONObject().put("title", "Run").put("from", 1L).toString()).commit()
+        assertFalse(GlanceProvider.card(ctx).has("route"))
+    }
+
     @Test fun providerServesOneCardRow() {
         prefs.edit().clear().commit()
         val p = GlanceProvider().apply { attachInfo(ctx, null) }
@@ -60,5 +72,48 @@ class GlanceProviderTest {
             assertEquals(1, c.count)
             assertEquals(1, JSONObject(c.getString(c.getColumnIndexOrThrow(GlanceProvider.COLUMN))).getInt("v"))
         }
+    }
+
+    // ---- check-ins: their own permission, answered from the home screen ----
+
+    private val soon get() = System.currentTimeMillis() + 3_600_000L
+    private fun asked(until: Long = soon) = prefs.edit().clear().putString("data", JSONObject().put("title", "8 km easy")
+        .put("done", org.json.JSONArray().put(JSONObject().put("id", "r7").put("name", "Evening run").put("sport", "Run").put("start", 5_000L).put("km", 8.2).put("min", 46)))
+        .put("check", JSONObject().put("ask", JSONObject().put("when", "after").put("run", "r7").put("question", "q").put("detail", "Evening run · 8.2 km").put("until", until))
+            .put("said", JSONObject().put("when", "before").put("level", 4).put("text", "4 of 5"))).toString()).commit()
+    private fun told(vararg p: Pair<String, Any>) = JSONObject().apply { p.forEach { (k, v) -> put(k, v) } }
+
+    @Test fun howYouFeelIsNeverOnTheCard() {
+        asked()
+        val card = GlanceProvider.card(ctx).toString()
+        assertFalse(card, "nxious" in card || "\"check\"" in card || "4 of 5" in card)
+        val run = GlanceProvider.card(ctx).getJSONArray("done").getJSONObject(0)
+        assertEquals("r7", run.getJSONObject("extras").getString("tartan.activity")); assertEquals(8.2, run.getDouble("km"), 0.0)
+        // an app without its permission gets nothing, and can write nothing
+        org.robolectric.Shadows.shadowOf(ApplicationProvider.getApplicationContext<android.app.Application>()).denyPermissions(GlanceProvider.permission(ctx))
+        val p = GlanceProvider().apply { attachInfo(ctx, null) }; val uri = android.net.Uri.parse("content://${ctx.packageName}.glance/check")
+        for (f in listOf({ p.query(uri, null, null, null, null) }, { p.insert(uri, android.content.ContentValues().apply { put("told", "{}") }) }))
+            assertTrue(runCatching { f() }.exceptionOrNull() is SecurityException)
+    }
+
+    @Test fun askedOnceAndAnsweredAtOnce() {
+        ctx.getSharedPreferences("tartan.home", Context.MODE_PRIVATE).edit().clear().commit()
+        prefs.edit().clear().commit(); assertFalse("off until turned on in Tartan", GlanceProvider.check(ctx).getBoolean("on"))
+        asked(until = 1L); assertFalse("too late to ask", GlanceProvider.check(ctx).has("ask"))
+        asked()
+        val c = GlanceProvider.check(ctx)
+        assertEquals("r7", c.getJSONObject("ask").getString("run")); assertEquals(5, c.getJSONArray("scale").length())
+        assertFalse("earlier answers stay in Tartan", c.has("said"))
+        val a = told("id" to "abcd1234", "kind" to "anxiety", "when" to "after", "run" to "r7", "level" to 2, "at" to 1_000L)
+        assertTrue(HomeInbox.put(ctx, a)); assertTrue("the same twice is one", HomeInbox.put(ctx, a)); assertEquals(1, HomeInbox.all(ctx).size)
+        assertFalse(GlanceProvider.check(ctx).has("ask"))
+        // taken back before Tartan ran: as if never said, and asked again
+        assertTrue(HomeInbox.put(ctx, told("id" to "undo1234", "kind" to "undo", "of" to "abcd1234", "at" to 1_000L)))
+        assertTrue(HomeInbox.all(ctx).isEmpty()); assertTrue(GlanceProvider.check(ctx).has("ask"))
+        assertFalse(HomeInbox.put(ctx, told("id" to "abcd1234", "kind" to "delete-everything", "at" to 1_000L)))
+        HomeInbox.put(ctx, told("id" to "run12345", "kind" to "workout", "sport" to "Run", "km" to 5.0, "min" to 30, "at" to 1_900_000L))
+        val said = GlanceProvider.card(ctx).getJSONArray("done").getJSONObject(0); assertEquals("Run", said.getString("title")); assertEquals(100_000L, said.getLong("at"))
+        HomeInbox.filed(ctx, setOf("run12345"))
+        HomeInbox.put(ctx, a); HomeInbox.filed(ctx, setOf("abcd1234")); assertTrue(HomeInbox.all(ctx).isEmpty())
     }
 }

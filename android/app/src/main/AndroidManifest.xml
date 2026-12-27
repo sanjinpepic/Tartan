@@ -9,6 +9,13 @@
         android:label="@string/glance_permission_label"
         android:protectionLevel="dangerous" />
 
+    <!-- Lets that launcher ask how you feel in Tartan's place, and keep what you tell it. Apart from Today, and asked for apart. -->
+    <permission
+        android:name="${applicationId}.permission.CHECK_IN"
+        android:description="@string/check_in_permission_description"
+        android:label="@string/check_in_permission_label"
+        android:protectionLevel="dangerous" />
+
     <application
         android:name=".TartanApp"
         android:allowBackup="false"
@@ -97,7 +104,8 @@
             android:name=".GlanceProvider"
             android:authorities="${applicationId}.glance"
             android:exported="true"
-            android:readPermission="${applicationId}.permission.READ_GLANCE">
+            android:readPermission="${applicationId}.permission.READ_GLANCE"
+            android:writePermission="${applicationId}.permission.CHECK_IN">
             <intent-filter>
                 <action android:name="app.aether.action.GLANCE" />
             </intent-filter>
