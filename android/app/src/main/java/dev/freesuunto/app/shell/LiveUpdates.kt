@@ -47,7 +47,7 @@ object LiveUpdates {
     const val EXTRA_OPEN = "tartan.open"
     /** A question for the coach, put in Ask your coach (from a launcher's glance card). */
     const val EXTRA_ASK = "tartan.ask"
-    /** With [EXTRA_ASK]: asked at once, in a new conversation ("1"), not left in the box. */
+    /** With [EXTRA_ASK]: asked at once, in a new conversation, not left in the box. Its value is the key from the glance card (HomeAnswer.sends). */
     const val EXTRA_SEND = "tartan.send"
     /** With [EXTRA_OPEN] "chat": the conversation to open (the one a launcher's card shows). */
     const val EXTRA_CONVERSATION = "tartan.conversation"

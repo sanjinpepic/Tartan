@@ -332,6 +332,11 @@ PC link; the coach and MCP agents read them as `get_anxiety`. Notifications neve
 while Tartan is closed is filed when Tartan next runs (`src/home.ts`). An answer about no run is kept
 beside the others and never counted as before or after one.
 
+A launcher allowed your Tartan summary (`READ_GLANCE`) gets what the widget shows. The map line of a
+recent run, the week's workouts, the coach's answers to what you ask from the home screen, and asking
+the coach at once need another permission (`GLANCE_DETAILS`). A question from any other app is only
+put in the box, for you to send.
+
 ### Body: heart rate, sleep and blood oxygen
 
 Each time the phone app connects to a Suunto Run 2 it reads the watch's 10-minute log (heart

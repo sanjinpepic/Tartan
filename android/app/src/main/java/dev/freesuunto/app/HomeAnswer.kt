@@ -1,6 +1,8 @@
 package dev.freesuunto.app
 
 import android.content.Context
+import android.content.Intent
+import dev.freesuunto.app.shell.LiveUpdates
 import org.json.JSONObject
 
 /**
@@ -10,7 +12,28 @@ import org.json.JSONObject
  */
 object HomeAnswer {
     private const val KEY = "answer"
+    private const val SEND_KEY = "send_key"
     const val KEEP = 12 * 3_600_000L
+
+    /**
+     * The key a launcher sends back with a question to have it asked at once. Any app can open Tartan
+     * with a question, and Android doesn't say which one did: the key is only on the card of an app
+     * allowed [GlanceProvider.details], so having it shows the question came from there.
+     */
+    @Synchronized fun sendKey(context: Context): String {
+        val p = context.getSharedPreferences(TodayWidget.PREFS, Context.MODE_PRIVATE)
+        return p.getString(SEND_KEY, null) ?: java.util.UUID.randomUUID().toString().also { p.edit().putString(SEND_KEY, it).commit() }
+    }
+
+    /** Whether the question in [intent] is asked at once. A key works once: the card then has a new one. */
+    @Synchronized fun sends(context: Context, intent: Intent): Boolean {
+        val given = intent.getStringExtra(LiveUpdates.EXTRA_SEND) ?: return false
+        val p = context.getSharedPreferences(TodayWidget.PREFS, Context.MODE_PRIVATE)
+        if (given != p.getString(SEND_KEY, null)) return false
+        p.edit().remove(SEND_KEY).commit()
+        GlanceProvider.changed(context)
+        return true
+    }
 
     fun asking(context: Context, q: String) = put(context, JSONObject().put("q", q.take(300)).put("pending", true).put("at", System.currentTimeMillis()))
 

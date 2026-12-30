@@ -9,6 +9,13 @@
         android:label="@string/glance_permission_label"
         android:protectionLevel="dangerous" />
 
+    <!-- Lets that launcher have what the widget doesn't show (your likely route, the week's workouts, the coach's answers) and ask the coach at once. Asked for apart. -->
+    <permission
+        android:name="${applicationId}.permission.GLANCE_DETAILS"
+        android:description="@string/glance_details_permission_description"
+        android:label="@string/glance_details_permission_label"
+        android:protectionLevel="dangerous" />
+
     <!-- Lets that launcher ask how you feel in Tartan's place, and keep what you tell it. Apart from Today, and asked for apart. -->
     <permission
         android:name="${applicationId}.permission.CHECK_IN"

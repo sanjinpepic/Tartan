@@ -163,8 +163,8 @@ class TartanShellPlugin : Plugin() {
     /** A notification tapped (LiveUpdates): the screen it's about. Or a question from a launcher's glance card. */
     private fun openFrom(intent: android.content.Intent) {
         intent.getStringExtra(LiveUpdates.EXTRA_ASK)?.trim()?.takeIf { it.isNotEmpty() }?.let { q ->
-            // From the home's Ask bar: asked at once, as if typed here; from a card's box: put in it.
-            val send = intent.getStringExtra(LiveUpdates.EXTRA_SEND) == "1" || intent.getBooleanExtra(LiveUpdates.EXTRA_SEND, false)
+            // From a launcher allowed to ask: asked at once, as if typed here. From any other app: put in the box.
+            val send = HomeAnswer.sends(context, intent)
             intent.removeExtra(LiveUpdates.EXTRA_ASK); intent.removeExtra(LiveUpdates.EXTRA_SEND)
             // Kept until the page listens, like the API calls: it may still be starting.
             notifyListeners("go", JSObject().put("hash", "").put("action", "chat").put("prefill", q.take(500)).apply { if (send) put("send", true) }, true)
@@ -827,9 +827,12 @@ class TartanShellPlugin : Plugin() {
         val send = call.getBoolean("send", false) == true
         activity.runOnUiThread {
             if (send && !prefill.isNullOrBlank()) {
-                // a question from the home screen: answered here, and on the home's card
-                homeAsked = prefill
-                HomeAnswer.asking(context, prefill)
+                // a question from the home screen: answered here, and on the home's card. While another answer
+                // is coming in it waits in the box, and that answer, to a chat started here, stays here.
+                if (!chat.busy) {
+                    homeAsked = prefill
+                    HomeAnswer.asking(context, prefill)
+                }
                 chat.ask(prefill)
             } else chat.open(conversation, given, prefill)
         }

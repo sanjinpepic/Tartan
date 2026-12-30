@@ -20,7 +20,7 @@ class GlanceProviderTest {
 
     @Test fun beforeFirstSyncAsksToOpenTartan() {
         prefs.edit().clear().commit()
-        val card = GlanceProvider.card(ctx)
+        val card = GlanceProvider.card(ctx, true)
         assertEquals(1, card.getInt("v"))
         assertEquals("Open Tartan once", card.getString("title"))
         assertEquals("today", card.getJSONArray("actions").getJSONObject(0).getJSONObject("extras").getString("tartan.open"))
@@ -38,7 +38,7 @@ class GlanceProviderTest {
             .putString("data", data.toString())
             .putString("run", JSONObject().put("title", "Morning run").put("line", "5:12 /km").put("moving_s", 600).put("from", 1_000L).toString())
             .commit()
-        val card = GlanceProvider.card(ctx)
+        val card = GlanceProvider.card(ctx, true)
         assertEquals("Easy run", card.getString("eyebrow"))
         assertEquals("good", card.getJSONObject("status").getString("tone"))
         assertEquals(40.0, card.getJSONObject("progress").getDouble("goal"), 0.0)
@@ -56,12 +56,12 @@ class GlanceProviderTest {
         val line = org.json.JSONArray().apply { repeat(12) { put(org.json.JSONArray().put(59.34 + it / 1000.0).put(18.05)) } }
         val data = JSONObject().put("title", "8 km easy").put("route", JSONObject().put("label", "River loop").put("km", 8.1).put("line", line))
         prefs.edit().clear().putString("data", data.toString()).commit()
-        val route = GlanceProvider.card(ctx).getJSONObject("route")
+        val route = GlanceProvider.card(ctx, true).getJSONObject("route")
         assertEquals("River loop", route.getString("label"))
         assertEquals(12, route.getJSONArray("line").length())
         // once running, the live tile takes over
         prefs.edit().putString("run", JSONObject().put("title", "Run").put("from", 1L).toString()).commit()
-        assertFalse(GlanceProvider.card(ctx).has("route"))
+        assertFalse(GlanceProvider.card(ctx, true).has("route"))
     }
 
     @Test fun providerServesOneCardRow() {
@@ -85,9 +85,9 @@ class GlanceProviderTest {
 
     @Test fun howYouFeelIsNeverOnTheCard() {
         asked()
-        val card = GlanceProvider.card(ctx).toString()
+        val card = GlanceProvider.card(ctx, true).toString()
         assertFalse(card, "nxious" in card || "\"check\"" in card || "4 of 5" in card)
-        val run = GlanceProvider.card(ctx).getJSONArray("done").getJSONObject(0)
+        val run = GlanceProvider.card(ctx, true).getJSONArray("done").getJSONObject(0)
         assertEquals("r7", run.getJSONObject("extras").getString("tartan.activity")); assertEquals(8.2, run.getDouble("km"), 0.0)
         // an app without its permission gets nothing, and can write nothing
         org.robolectric.Shadows.shadowOf(ApplicationProvider.getApplicationContext<android.app.Application>()).denyPermissions(GlanceProvider.permission(ctx))
@@ -112,8 +112,43 @@ class GlanceProviderTest {
         assertTrue(HomeInbox.all(ctx).isEmpty()); assertTrue(GlanceProvider.check(ctx).has("ask"))
         assertFalse(HomeInbox.put(ctx, told("id" to "abcd1234", "kind" to "delete-everything", "at" to 1_000L)))
         HomeInbox.put(ctx, told("id" to "run12345", "kind" to "workout", "sport" to "Run", "km" to 5.0, "min" to 30, "at" to 1_900_000L))
-        val said = GlanceProvider.card(ctx).getJSONArray("done").getJSONObject(0); assertEquals("Run", said.getString("title")); assertEquals(100_000L, said.getLong("at"))
+        val said = GlanceProvider.card(ctx, true).getJSONArray("done").getJSONObject(0); assertEquals("Run", said.getString("title")); assertEquals(100_000L, said.getLong("at"))
         HomeInbox.filed(ctx, setOf("run12345"))
         HomeInbox.put(ctx, a); HomeInbox.filed(ctx, setOf("abcd1234")); assertTrue(HomeInbox.all(ctx).isEmpty())
+    }
+
+    // ---- what the widget doesn't show: its own permission ----
+
+    @Test fun routeWorkoutsAnswersAndTheKeyNeedTheirOwnPermission() {
+        val line = org.json.JSONArray().apply { repeat(12) { put(org.json.JSONArray().put(59.34 + it / 1000.0).put(18.05)) } }
+        prefs.edit().clear().putString("data", JSONObject().put("title", "8 km easy").put("route", JSONObject().put("label", "River loop").put("km", 8.1).put("line", line))
+            .put("done", org.json.JSONArray().put(JSONObject().put("id", "r7").put("name", "Evening run").put("sport", "Run"))).toString()).commit()
+        HomeAnswer.answered(ctx, "How far?", "Eight easy ones.", null, "c1", null)
+        val app = org.robolectric.Shadows.shadowOf(ApplicationProvider.getApplicationContext<android.app.Application>())
+        val p = GlanceProvider().apply { attachInfo(ctx, null) }
+        fun served() = p.query(GlanceProvider.uri(ctx), null, null, null, null).use { it.moveToFirst(); JSONObject(it.getString(0)) }
+        app.denyPermissions(GlanceProvider.details(ctx))
+        val plain = served()
+        assertEquals("8 km easy", plain.getString("title"))
+        for (k in listOf("route", "done", "answer")) assertFalse(k, plain.has(k))
+        assertFalse("tartan.send" in plain.toString()); assertFalse("59.34" in plain.toString())
+        assertEquals("tartan.ask", plain.getJSONArray("actions").getJSONObject(1).getString("input"))
+        app.grantPermissions(GlanceProvider.details(ctx))
+        val full = served()
+        for (k in listOf("route", "done", "answer")) assertTrue(k, full.has(k))
+        assertEquals(HomeAnswer.sendKey(ctx), full.getJSONArray("actions").getJSONObject(1).getJSONObject("extras").getString("tartan.send"))
+    }
+
+    @Test fun onlyTheCardsKeyAsksAtOnceAndOnlyOnce() {
+        prefs.edit().clear().commit()
+        fun ask(send: String?) = android.content.Intent().putExtra("tartan.ask", "How far?").apply { send?.let { putExtra("tartan.send", it) } }
+        assertFalse("no key made yet", HomeAnswer.sends(ctx, ask("1")))
+        val key = HomeAnswer.sendKey(ctx)
+        for (s in listOf(null, "", "1", "true")) assertFalse("$s", HomeAnswer.sends(ctx, ask(s)))
+        assertFalse(HomeAnswer.sends(ctx, android.content.Intent().putExtra("tartan.send", true)))
+        assertEquals("a wrong one doesn't use it up", key, HomeAnswer.sendKey(ctx))
+        assertTrue(HomeAnswer.sends(ctx, ask(key)))
+        assertFalse("once", HomeAnswer.sends(ctx, ask(key)))
+        assertFalse(key == HomeAnswer.sendKey(ctx))
     }
 }
