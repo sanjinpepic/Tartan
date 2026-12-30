@@ -1,0 +1,3 @@
+- A home screen app you allow can ask how anxious you feel before or after a run, and take down a workout nothing recorded
+- What you tell it while Tartan is closed is kept, and filed the next time Tartan runs
+- Ask your coach from the home screen, and read the answer there
